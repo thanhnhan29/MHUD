@@ -99,10 +99,12 @@ Task:
 
 Output Constraints:
 1) The FIRST LINE must be exactly one line with no spaces or trailing characters.
-   - A comma-separated subset of uppercase letters, e.g., `A,C,E`
+   - A comma-separated subset of uppercase letters, e.g., `A,C`
    - Do NOT output `None` under any circumstances.
 2) Select only options directly supported by clear, observable evidence. If uncertain, exclude them.
 3) Consider ONLY the provided option set; ignore anything outside it.
+4) Option E means none of the listed options are correct. If you select E, output exactly `E` and no other letter.
+   If any non-E option is clearly present, do not select E.
 
 Validation Rules:
 - Allowed option set: {A, B, C, D, E}

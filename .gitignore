@@ -1,10 +1,41 @@
+# Python/cache/env
 __pycache__/
 *.py[cod]
-
-starter_kit_outputs/
-starter_kit_eval_cache/
-build/
-official_scoring_outputs/
-
+.ipynb_checkpoints/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 .venv/
 .env
+
+# Build/evaluation artifacts
+build/
+starter_kit_eval_cache/
+official_scoring_outputs/
+
+# Runtime logs
+logs/
+*.log
+*.pid
+
+# Generated runner outputs/submissions
+starter_kit_outputs/
+starter_kit_outputs_*/
+dfs_submissions/
+simple_submissions/
+evidence_submissions/
+dfd_fcg_typeb_outputs/
+mmdet_smoke_outputs/
+mmdet_typeb_outputs/
+videofact_smoke_outputs/
+videofact_typeb_outputs/
+
+# External cloned model repos and local packages
+DFD-FCG/
+MM-Det/
+videofact-wacv-2024/
+pkgs/
+
+# Local scratch files
+tmp.ipynb
+1

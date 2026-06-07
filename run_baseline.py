@@ -7,6 +7,7 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import argparse
+import http.client
 import gc
 import json
 import os
@@ -15,6 +16,8 @@ import re
 import time
 from pathlib import Path
 from typing import Iterable, Optional, Sequence, Set
+from urllib.parse import urlparse
+from types import SimpleNamespace
 
 import numpy as np
 import torch
@@ -31,11 +34,13 @@ from starter_kit.blind_data import (
 from starter_kit.runtime.media import require_video_support
 from starter_kit.runtime.text import PROMPT_ECHO_RE, canonicalize_text_block, clean_prompt_for_echo
 from starter_kit.runtime.torch import build_loading_kwargs, resolve_torch_dtype
+from starter_kit.runtime.types import TaskSample
+from starter_kit.runtime.wrappers.base import BaseModelWrapper, ModelCapabilities
 from starter_kit.runtime.wrappers.phi import Phi4MultimodalWrapper
 from starter_kit.runtime.wrappers.qwen import Qwen3VLWrapper
 
 
-DEFAULT_MODEL = "Qwen/Qwen3-VL-8B-Instruct"
+DEFAULT_MODEL = "Qwen/Qwen3.5-9B"
 MODEL_ALIASES = {
     "qwen3-vl": DEFAULT_MODEL,
     "qwen3-vl-8b": DEFAULT_MODEL,
@@ -59,6 +64,162 @@ REFUSAL_PATTERNS = [
 REFUSAL_RE = re.compile("|".join(REFUSAL_PATTERNS), flags=re.IGNORECASE)
 
 
+class SimpleOpenAIHTTPClient:
+    """Tiny OpenAI-compatible client for local http:// vLLM servers."""
+
+    def __init__(self, base_url: str, api_key: str = "EMPTY", timeout: float = 600.0) -> None:
+        parsed = urlparse(base_url.rstrip("/"))
+        if parsed.scheme and parsed.scheme != "http":
+            raise ValueError("SimpleOpenAIHTTPClient only supports http:// endpoints.")
+        self._host = parsed.hostname or "127.0.0.1"
+        self._port = parsed.port or 80
+        self._prefix = parsed.path.rstrip("/")
+        self._api_key = api_key
+        self._timeout = timeout
+        self.chat = SimpleNamespace(completions=SimpleOpenAIHTTPCompletions(self))
+
+
+class SimpleOpenAIHTTPCompletions:
+    def __init__(self, client: SimpleOpenAIHTTPClient) -> None:
+        self._client = client
+
+    def create(self, **kwargs):
+        payload = dict(kwargs)
+        payload["stream"] = False
+        body = json.dumps(payload).encode("utf-8")
+        headers = {
+            "Content-Type": "application/json",
+        }
+        if self._client._api_key:
+            headers["Authorization"] = f"Bearer {self._client._api_key}"
+
+        conn = http.client.HTTPConnection(
+            self._client._host,
+            self._client._port,
+            timeout=self._client._timeout,
+        )
+        try:
+            conn.request(
+                "POST",
+                f"{self._client._prefix}/chat/completions",
+                body=body,
+                headers=headers,
+            )
+            response = conn.getresponse()
+            data = response.read()
+        finally:
+            conn.close()
+
+        if response.status >= 400:
+            detail = data.decode("utf-8", errors="replace")[:1000]
+            raise RuntimeError(f"vLLM request failed with HTTP {response.status}: {detail}")
+
+        payload = json.loads(data.decode("utf-8"))
+        content = payload.get("choices", [{}])[0].get("message", {}).get("content", "")
+        if isinstance(content, list):
+            content = "\n".join(str(part.get("text", part)) if isinstance(part, dict) else str(part) for part in content)
+        return [SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=str(content)))])]
+
+
+class VLLMOpenAIWrapper(BaseModelWrapper):
+    capabilities = ModelCapabilities(supports_image=True, supports_video=True)
+
+    def __init__(
+        self,
+        *args,
+        server: str,
+        api_key: str = "EMPTY",
+        request_timeout_s: float = 600.0,
+        video_target_frames: int = 16,
+        **kwargs,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self.server = server
+        self.api_key = api_key
+        self.request_timeout_s = request_timeout_s
+        self.video_target_frames = video_target_frames
+        self.video_max_frames = video_target_frames
+        self.client = None
+
+    def _load(self) -> None:
+        self.client = SimpleOpenAIHTTPClient(self.server, self.api_key, timeout=self.request_timeout_s)
+
+    def _compute_video_fps(self, video_path: Path) -> tuple[float, int]:
+        try:
+            import cv2
+
+            cap = cv2.VideoCapture(str(video_path))
+            if not cap.isOpened():
+                return 1.0, 360 * 640
+            frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            native_fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+            cap.release()
+            duration = frames / native_fps if native_fps > 0 else 0.0
+        except Exception:
+            return 1.0, 360 * 640
+
+        if duration <= 0:
+            return 1.0, 360 * 640
+        fps = self.video_target_frames / duration
+        fps = max(0.5, min(4.0, fps))
+        max_pixels = 480 * 854 if duration <= 6 else 360 * 640
+        return round(fps, 2), max_pixels
+
+    def _build_messages(self, sample: TaskSample) -> list[dict[str, object]]:
+        messages: list[dict[str, object]] = []
+        if self.system_hint:
+            messages.append({"role": "system", "content": self.system_hint.strip()})
+
+        user_content: list[dict[str, object]] = []
+        media_path = Path(sample.fake_path).resolve()
+        uri = f"file://{media_path}"
+        if sample.modality == "image":
+            user_content.append({"type": "image_url", "image_url": {"url": uri}})
+        elif sample.modality == "video":
+            fps, max_pixels = self._compute_video_fps(media_path)
+            user_content.append({"type": "video_url", "video_url": {"url": uri, "fps": fps, "max_pixels": max_pixels}})
+        else:
+            raise ValueError(f"VLLMOpenAIWrapper only supports image/video, received: {sample.modality}")
+
+        prompt = strip_modality_tags(sample.prompt or "")
+        if self.user_prefix:
+            prefix = self.user_prefix.strip()
+            prompt = f"{prefix}\n\n{prompt}" if prompt else prefix
+        prompt = prompt.strip() or "Please describe the provided content."
+        user_content.append({"type": "text", "text": prompt})
+
+        messages.append({"role": "user", "content": user_content})
+        return messages
+
+    def generate(self, sample: TaskSample) -> str:
+        self.ensure_loaded()
+        assert self.client is not None
+
+        messages = self._build_messages(sample)
+        max_tokens = self.max_new_tokens
+        temperature = 0.0
+        if self.generation_overrides:
+            max_tokens = int(self.generation_overrides.get("max_new_tokens", max_tokens))
+            temperature = float(self.generation_overrides.get("temperature", temperature))
+
+        stream = self.client.chat.completions.create(
+            model=self.model_id,
+            messages=messages,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            stream=True,
+        )
+        text = ""
+        for chunk in stream:
+            try:
+                delta = chunk.choices[0].delta.content
+            except Exception:
+                delta = None
+            if delta:
+                text += delta
+        return text.strip()
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Run a minimal starter-kit baseline on the blind competition package."
@@ -72,6 +233,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--data-root", type=Path, default=DEFAULT_DATA_ROOT)
     parser.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT_ROOT)
     parser.add_argument("--model", type=str, default=DEFAULT_MODEL)
+    parser.add_argument("--server", type=str, default=None, help="OpenAI-compatible vLLM server base URL.")
+    parser.add_argument("--api-key", type=str, default="EMPTY")
     parser.add_argument("--max-samples", type=int, default=None)
     parser.add_argument("--max-new-tokens", type=int, default=512)
     parser.add_argument("--modalities", nargs="+", default=["image", "video", "audio"])
@@ -379,11 +542,13 @@ def _ensure_runtime(args: argparse.Namespace, modalities: Sequence[str]) -> None
         os.environ["HF_HUB_OFFLINE"] = "1"
     if args.dry_run:
         return
-    if "video" in modalities:
+    if "video" in modalities and not args.server:
         require_video_support()
 
 
-def _select_wrapper_cls(model_id: str):
+def _select_wrapper_cls(model_id: str, server: Optional[str] = None):
+    if server:
+        return VLLMOpenAIWrapper
     lower = str(model_id).lower()
     if "qwen3-vl" in lower or "qwen-vl" in lower:
         return Qwen3VLWrapper
@@ -396,12 +561,22 @@ def _select_wrapper_cls(model_id: str):
     )
 
 
-def _supported_modalities_for_model(model_id: str) -> list[str]:
-    wrapper_cls = _select_wrapper_cls(model_id)
+def _supported_modalities_for_model(model_id: str, server: Optional[str] = None) -> list[str]:
+    wrapper_cls = _select_wrapper_cls(model_id, server)
     return list(wrapper_cls.capabilities.supported_modalities)
 
 
 def _build_wrapper(args: argparse.Namespace, model_id: str):
+    if args.server:
+        return VLLMOpenAIWrapper(
+            model_id=model_id,
+            max_new_tokens=args.max_new_tokens,
+            torch_dtype=resolve_torch_dtype(args.dtype),
+            load_kwargs={},
+            server=args.server,
+            api_key=args.api_key,
+            video_target_frames=args.video_max_frames,
+        )
     load_kwargs = build_loading_kwargs(
         device_map=args.device_map,
         gpus=args.gpus,
@@ -410,7 +585,7 @@ def _build_wrapper(args: argparse.Namespace, model_id: str):
         cache_dir=args.cache_dir,
         offline=bool(args.offline),
     )
-    wrapper_cls = _select_wrapper_cls(model_id)
+    wrapper_cls = _select_wrapper_cls(model_id, args.server)
     return wrapper_cls(
         model_id=model_id,
         max_new_tokens=args.max_new_tokens,
@@ -560,7 +735,7 @@ def main() -> None:
 
     requested_modalities = normalize_modalities(args.modalities)
     resolved_model_id = maybe_localize(args.model, args.cache_dir) if args.cache_dir else args.model
-    supported_modalities = _supported_modalities_for_model(resolved_model_id)
+    supported_modalities = _supported_modalities_for_model(resolved_model_id, args.server)
     modalities = [modality for modality in requested_modalities if modality in supported_modalities]
     skipped_modalities = [modality for modality in requested_modalities if modality not in supported_modalities]
     if skipped_modalities:
