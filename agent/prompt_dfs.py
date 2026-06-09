@@ -126,6 +126,10 @@ THINKING_USER_TEMPLATE = """=== DEPTH: {depth}/{max_depth} ===
 === TASK TYPE ===
 {task_type}
 
+=== HARD PLANNING CONSTRAINT ===
+If DEPTH is 0 and TASK TYPE is typeb_oeq, you must output <decision>DECOMPOSE</decision>
+with at least one concrete media-inspection subtask. Do not answer DIRECT at the first step for typeb_oeq.
+
 === REQUIRED FINAL OUTPUT ===
 {output_rules}
 
@@ -147,8 +151,10 @@ Plan the next step."""
 
 DEPTH_GUIDANCE = {
     0: (
-        "You are the main orchestrator. Decompose if the answer needs multiple "
-        "checks, temporal evidence, option comparison, or reflection."
+        "You are the main orchestrator. For typeb_oeq, the first step must "
+        "decompose into concrete media-inspection subtasks; do not answer "
+        "directly at depth 0. For other tasks, decompose if the answer needs "
+        "multiple checks, temporal evidence, option comparison, or reflection."
     ),
     1: (
         "You are executing a focused subtask. Prefer direct execution. Only "

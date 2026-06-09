@@ -14,5 +14,5 @@ Each line is a JSON object with the required id field and a string `response`.
 Zip the four JSONL files at the root level when uploading to Codabench.
 
 ```bash
-zip -r ../TeamAlpha_video.zip typeb_oeq.jsonl typea_oeq.jsonl mcq.jsonl tfq.jsonl
+zip -r ../HCMUS-ComeMyWay_video.zip typeb_oeq.jsonl typea_oeq.jsonl mcq.jsonl tfq.jsonl
 ```

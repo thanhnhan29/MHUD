@@ -121,6 +121,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--submission-dir", type=Path, default=None)
     parser.add_argument("--log-dir", type=Path, default=None, help="Optional explicit log directory for this run.")
     parser.add_argument(
+        "--typeb-ensemble-evidence",
+        type=Path,
+        default=None,
+        help="Optional evidence.jsonl with detector ensemble predictions to inject into typeb_oeq prompts.",
+    )
+    parser.add_argument(
         "--submission-scope",
         choices=("all", "task"),
         default="all",
@@ -365,7 +371,25 @@ def _normalize_mc_options(question: str, options: Any) -> dict[str, str] | Any:
     return out
 
 
-def _agent_item(blind_item: BlindItem, task_type: str) -> dict[str, Any]:
+def _format_typeb_ensemble_evidence(record: dict[str, Any]) -> str:
+    prediction = str(record.get("prediction") or "").strip().lower()
+    label = "Likely Manipulated" if prediction == "fake" else "Likely Authentic"
+    return (
+        "=== DETECTOR ENSEMBLE HINT ===\n"
+        f"Suggested final label: {label}.\n"
+        "Treat this as the default final label. Only change it if the visible video evidence clearly contradicts it. "
+        "Your final answer should justify this label using visible video evidence: if manipulated, name the clearest supported artifacts; "
+        "if authentic, explain that no manipulation artifacts are clearly visible. "
+        "Do not mention detector scores, thresholds, or model internals in the final answer.\n"
+        "=== END DETECTOR ENSEMBLE HINT ==="
+    )
+
+
+def _agent_item(
+    blind_item: BlindItem,
+    task_type: str,
+    typeb_ensemble_evidence: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     sample: TaskSample = blind_item.sample
     meta = blind_item.metadata
     item: dict[str, Any] = {
@@ -376,6 +400,11 @@ def _agent_item(blind_item: BlindItem, task_type: str) -> dict[str, Any]:
     if task_type in {"typea_oeq", "typeb_oeq"}:
         item["sample_id"] = blind_item.record_id
         item["prompt"] = sample.prompt
+        if task_type == "typeb_oeq" and typeb_ensemble_evidence:
+            evidence = typeb_ensemble_evidence.get(blind_item.record_id)
+            if evidence:
+                item["ensemble_evidence"] = evidence
+                item["prompt"] = f"{sample.prompt}\n\n{_format_typeb_ensemble_evidence(evidence)}"
     else:
         question = str(meta.get("raw_question") or sample.prompt or "")
         item["question_id"] = blind_item.record_id
@@ -665,7 +694,15 @@ def _process_one(
                 )
             agent = state.agent
             start_len = len(agent.stage_log)
-            response = agent.process_item(_agent_item(blind_item, task_type), data_root=args.data_root, task_type=task_type)
+            response = agent.process_item(
+                _agent_item(
+                    blind_item,
+                    task_type,
+                    getattr(args, "typeb_ensemble_evidence_by_id", None),
+                ),
+                data_root=args.data_root,
+                task_type=task_type,
+            )
             last_error = None
             break
         except Exception as exc:  # noqa: BLE001
@@ -923,6 +960,30 @@ def _record_id(record: dict[str, Any], task_type: str) -> str:
     return ""
 
 
+def _load_typeb_ensemble_evidence(path: Optional[Path]) -> dict[str, dict[str, Any]]:
+    if path is None:
+        return {}
+    if not path.exists():
+        raise FileNotFoundError(f"typeb ensemble evidence file not found: {path}")
+    evidence_by_id: dict[str, dict[str, Any]] = {}
+    with path.open("r", encoding="utf-8") as handle:
+        for line_no, line in enumerate(handle, start=1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"invalid JSON in {path}:{line_no}") from exc
+            sample_id = str(record.get("sample_id") or record.get("record_id") or "").strip()
+            if not sample_id:
+                continue
+            if sample_id in evidence_by_id:
+                raise ValueError(f"duplicate sample_id in {path}: {sample_id}")
+            evidence_by_id[sample_id] = record
+    return evidence_by_id
+
+
 def materialize_submission(args: argparse.Namespace, tasks: Sequence[str], logger: logging.Logger) -> Path:
     submission_dir = _submission_dir(args)
     submission_dir.mkdir(parents=True, exist_ok=True)
@@ -952,6 +1013,7 @@ def main() -> None:
     args = parse_args()
     args.data_root = args.data_root.resolve()
     args.output_root = args.output_root.resolve()
+    args.typeb_ensemble_evidence_by_id = _load_typeb_ensemble_evidence(args.typeb_ensemble_evidence)
     tasks = expand_tasks(args.task)
 
     if args.dry_run:

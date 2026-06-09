@@ -227,6 +227,13 @@ class DeepfakeDFSAgent:
 
         thinking = self._think(ctx, depth)
         decision, subtasks, analysis = self._parse_thinking(thinking)
+        if depth == 0 and ctx.task_type == "typeb_oeq" and (decision == "DIRECT" or not subtasks):
+            decision = "DECOMPOSE"
+            subtasks = self._default_typeb_initial_subtasks()
+            analysis = (
+                analysis
+                or "Forced initial decomposition for typeb_oeq so visible video evidence is gathered before synthesis."
+            )
         self._log(ctx.item_id, f"think_d{depth}", f"{decision} {len(subtasks)} tasks", thinking)
 
         if decision == "DIRECT" or not subtasks:
@@ -338,6 +345,27 @@ class DeepfakeDFSAgent:
                 filtered.append(task)
                 heavy_count += 1
         return decision, filtered, analysis
+
+    @staticmethod
+    def _default_typeb_initial_subtasks() -> list[SubTask]:
+        return [
+            SubTask(
+                task_id=1,
+                role="visual forensic analyst",
+                objective="Inspect the video for visible manipulation artifacts and authenticity cues before choosing the final Type-B label",
+                focus="texture, blending boundaries, lighting, shadows, anatomy, objects, background, and compression-like artifacts",
+                task_type="visual",
+                media_spec="all",
+            ),
+            SubTask(
+                task_id=2,
+                role="temporal consistency analyst",
+                objective="Check frame-to-frame motion consistency before choosing the final Type-B label",
+                focus="warping, flicker, jitter, ghosting, gaze/blink behavior, body/head movement, and object stability",
+                task_type="temporal_ground",
+                media_spec="all",
+            ),
+        ]
 
     @staticmethod
     def _field(text: str, name: str, default: str = "") -> str:
