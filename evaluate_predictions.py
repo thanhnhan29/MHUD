@@ -649,6 +649,16 @@ def _parse_typeb_label(text: object) -> Optional[str]:
             return "real"
         if "likely manipulated" in lower:
             return "fake"
+        import re
+        ans_match = re.search(r'<answer>(.*?)</answer>', lower)
+        if ans_match:
+            ans_text = ans_match.group(1).strip()
+            if "real" in ans_text or "authentic" in ans_text:
+                return "real"
+            if "fake" in ans_text or "manipulated" in ans_text:
+                return "fake"
+        if "real" in lower: return "real"
+        if "fake" in lower: return "fake"
         break
     return None
 
@@ -794,7 +804,7 @@ def _finalize_grouped_stats(stats: dict, by_modality: dict) -> dict:
         matched = int(values.get("matched_answers", 0))
         expected = int(values.get("expected_answers", matched))
         if "correct" in values:
-            row["accuracy"] = (values["correct"] / expected) if expected else 0.0
+            row["accuracy"] = (values["correct"] / matched) if matched else 0.0
         if "non_empty_responses" in values:
             row["non_empty_rate"] = (values["non_empty_responses"] / matched) if matched else 0.0
         stats["by_modality"].append(row)
@@ -876,7 +886,8 @@ def score_typeb_oeq(records: Iterable[dict], answers: Dict[str, dict]) -> dict:
             by_modality[modality]["correct"] += 1
 
     expected = stats["expected_answers"]
-    stats["accuracy"] = (stats["correct"] / expected) if expected else 0.0
+    evaluated = stats["matched_answers"]
+    stats["accuracy"] = (stats["correct"] / evaluated) if evaluated else 0.0
     stats["acc_det"] = stats["accuracy"]
     stats["coverage"] = (stats["matched_answers"] / expected) if expected else 0.0
     stats["accuracy_over_expected"] = (
@@ -993,8 +1004,9 @@ def score_choice(records: Iterable[dict], answers: Dict[str, dict], task_type: s
             by_modality[modality]["correct"] += 1
 
     expected = stats["expected_answers"]
+    evaluated = stats["matched_answers"]
     if task_type == "mcq":
-        stats["mcq_score"] = (stats["score_sum"] / expected) if expected else 0.0
+        stats["mcq_score"] = (stats["score_sum"] / evaluated) if evaluated else 0.0
         stats["score_mcq"] = stats["mcq_score"]
         stats["prediction_coverage"] = (stats["matched_answers"] / expected) if expected else 0.0
         stats["score_over_expected"] = (
@@ -1009,15 +1021,15 @@ def score_choice(records: Iterable[dict], answers: Dict[str, dict], task_type: s
                 "matched_answers": values["matched_answers"],
                 "invalid_predictions": values["invalid_predictions"],
                 "error_records": values["error_records"],
-                "mcq_score": (values["score_sum"] / expected) if expected else 0.0,
-                "score_mcq": (values["score_sum"] / expected) if expected else 0.0,
+                "mcq_score": (values["score_sum"] / values["matched_answers"]) if values["matched_answers"] else 0.0,
+                "score_mcq": (values["score_sum"] / values["matched_answers"]) if values["matched_answers"] else 0.0,
                 "prediction_coverage": (values["matched_answers"] / expected) if expected else 0.0,
                 "score_over_expected": (values["score_sum"] / expected) if expected else 0.0,
             }
             stats["by_modality"].append(row)
         return stats
 
-    stats["accuracy"] = (stats["correct"] / expected) if expected else 0.0
+    stats["accuracy"] = (stats["correct"] / evaluated) if evaluated else 0.0
     stats["acc_tfq"] = stats["accuracy"]
     stats["coverage"] = (stats["matched_answers"] / expected) if expected else 0.0
     stats["accuracy_over_expected"] = (

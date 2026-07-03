@@ -58,7 +58,12 @@ TASK_OUTPUT_RULES = {
     ),
     "mcq": (
         "Final output must be only selected uppercase option letters separated "
-        "by commas, for example: A,C. Do not output explanations."
+        "by commas, for example: A,C. Do not output explanations.\n\n"
+        "MCQ decision guide:\n"
+        "- Before choosing letters, first infer what appears manipulated in the image/video, where it occurs, and which artifact families it suggests.\n"
+        "- Then evaluate each non-E option against that global manipulation hypothesis and the observable evidence.\n"
+        "- Treat each non-E option as an independent YES/NO check.\n"
+        "- Option E is exclusive: select E only when every non-E option is unsupported, and never combine E with another letter."
     ),
     "tfq": (
         "Final output must be exactly True or False. Do not output punctuation "
@@ -84,6 +89,12 @@ Rules:
 - Prefer direct visual inspection first for video/image evidence.
 - Use option_analysis near the end for MCQ/TFQ or close decisions.
 - Use reflection before final synthesis when the evidence is ambiguous.
+
+MCQ planning rule:
+- For multiple-choice artifact/location questions, first create one global visual subtask that asks what appears manipulated, where it occurs, and which artifact families it suggests.
+- After the global manipulation-analysis subtask, decompose into one focused binary subtask for each non-E option when possible.
+- Each option-check subtask objective must start with: "Check whether option [LETTER] is supported".
+- Do not create a subtask for E. E is selected only during final synthesis when all non-E checks are NO.
 
 Allowed task types:
 - visual: inspect the supplied image/video directly.
@@ -154,7 +165,8 @@ DEPTH_GUIDANCE = {
         "You are the main orchestrator. For typeb_oeq, the first step must "
         "decompose into concrete media-inspection subtasks; do not answer "
         "directly at depth 0. For other tasks, decompose if the answer needs "
-        "multiple checks, temporal evidence, option comparison, or reflection."
+        "multiple checks, temporal evidence, option comparison, or reflection. "
+        "For MCQ, analyze the likely manipulation globally before checking options."
     ),
     1: (
         "You are executing a focused subtask. Prefer direct execution. Only "

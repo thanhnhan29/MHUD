@@ -7,6 +7,7 @@ __pycache__/
 .ruff_cache/
 .venv/
 .env
+**/.git.local-backup/
 
 # Build/evaluation artifacts
 build/
@@ -35,6 +36,18 @@ DFD-FCG/
 MM-Det/
 videofact-wacv-2024/
 pkgs/
+
+# Downloaded model caches and large checkpoints
+models/
+OmniAID/models--*/
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+*.incomplete
+
+# Generated OmniAID predictions and metrics
+omniaid_outputs/
 
 # Local scratch files
 tmp.ipynb
