@@ -25,7 +25,7 @@ class DetectorCoordinator:
                     timeout=settings.detector_timeout,
                 )
             )
-        if "video" in settings.enabled_modalities and settings.dfd_url:
+        if "video" in settings.enabled_modalities and settings.dfd_enabled and settings.dfd_url:
             clients.append(
                 DetectorWorkerClient(
                     name="dfd-fcg",
@@ -36,7 +36,7 @@ class DetectorCoordinator:
                     timeout=settings.detector_timeout,
                 )
             )
-        if "video" in settings.enabled_modalities and settings.videofact_url:
+        if "video" in settings.enabled_modalities and settings.videofact_enabled and settings.videofact_url:
             clients.append(
                 DetectorWorkerClient(
                     name="videofact",

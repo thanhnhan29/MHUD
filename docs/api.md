@@ -1,5 +1,10 @@
 # API contract
 
+Video detector selection is configurable. Set `MHUD_DFD_ENABLED=false` and
+`MHUD_VIDEOFACT_ENABLED=true` for VideoFACT-only operation. In this mode fusion
+uses the strict VideoFACT-only fake threshold `0.95`, and evidence strength is
+always low because only one detector contributes.
+
 ## Analyze
 
 `POST /v1/analyze` accepts exactly one multipart field named `file` and waits for

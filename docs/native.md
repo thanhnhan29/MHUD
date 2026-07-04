@@ -24,6 +24,8 @@ start or stop vLLM. Useful options:
 ```text
 --gpu ID             OmniAID or DFD-FCG GPU
 --videofact-gpu ID   VideoFACT GPU; empty by default means CPU
+--no-dfd             do not load DFD-FCG; use VideoFACT only
+--no-videofact       do not load VideoFACT; use DFD-FCG only
 --model ID           optional; auto-detected when vLLM serves one model
 --json               print the full structured response
 --keep-workspace     preserve intermediate detector JSON and logs
@@ -31,6 +33,32 @@ start or stop vLLM. Useful options:
 
 Models are reloaded for every one-shot command. The persistent mode later in
 this document avoids reload cost and is intended for an external API.
+
+VideoFACT can also be disabled persistently:
+
+```env
+MHUD_VIDEOFACT_ENABLED=false
+```
+
+or per invocation:
+
+```bash
+python3 scripts/analyze.py /path/to/video.mp4 --gpu 5 --no-videofact
+```
+
+To run only VideoFACT instead:
+
+```env
+MHUD_DFD_ENABLED=false
+MHUD_VIDEOFACT_ENABLED=true
+```
+
+```bash
+python3 scripts/analyze.py /path/to/video.mp4 --no-dfd --videofact-gpu ''
+```
+
+VideoFACT-only fusion uses the conservative `0.95` fake threshold and marks
+evidence strength low. An empty `--videofact-gpu` means CPU.
 
 ## Verified local environments and files
 
@@ -143,10 +171,9 @@ python3 scripts/run_native.py serve --modalities image \
 Video only:
 
 ```bash
-DFD_GPU_ID=5       # examples
 VIDEOFACT_GPU_ID=7
 python3 scripts/run_native.py serve --modalities video \
-  --dfd-gpu "$DFD_GPU_ID" --videofact-gpu "$VIDEOFACT_GPU_ID" \
+  --no-dfd --videofact-gpu "$VIDEOFACT_GPU_ID" \
   --host 0.0.0.0 --port 8080
 ```
 

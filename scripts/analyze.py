@@ -72,7 +72,15 @@ def served_model(base_url: str, configured: str | None) -> str:
     raise RuntimeError(f"Pass --model; vLLM serves multiple models: {models}")
 
 
-def detector_commands(media: Path, media_type: str, workspace: Path, gpu: str, vf_gpu: str):
+def detector_commands(
+    media: Path,
+    media_type: str,
+    workspace: Path,
+    gpu: str,
+    vf_gpu: str,
+    use_dfd: bool,
+    use_videofact: bool,
+):
     common = [str(ROOT / "scripts/run_detector.py")]
     if media_type == "image":
         return [
@@ -83,25 +91,37 @@ def detector_commands(media: Path, media_type: str, workspace: Path, gpu: str, v
                 gpu,
             )
         ]
-    return [
-        (
+    commands = []
+    if use_dfd:
+        commands.append((
             "dfd-fcg",
             env_python("dfd-fcg", "DFD"),
             common + ["dfd-fcg", str(media), "--output", str(workspace / "dfd-fcg.json")],
             gpu,
-        ),
-        (
+        ))
+    if use_videofact:
+        commands.append((
             "videofact",
             env_python("videofact", "VIDEOFACT"),
             common + ["videofact", str(media), "--output", str(workspace / "videofact.json")],
             vf_gpu,
-        ),
-    ]
+        ))
+    return commands
 
 
-def run_detectors(media: Path, media_type: str, workspace: Path, gpu: str, vf_gpu: str) -> list[Path]:
+def run_detectors(
+    media: Path,
+    media_type: str,
+    workspace: Path,
+    gpu: str,
+    vf_gpu: str,
+    use_dfd: bool,
+    use_videofact: bool,
+) -> list[Path]:
     running = []
-    for name, python, arguments, visible_gpu in detector_commands(media, media_type, workspace, gpu, vf_gpu):
+    for name, python, arguments, visible_gpu in detector_commands(
+        media, media_type, workspace, gpu, vf_gpu, use_dfd, use_videofact
+    ):
         output_path = workspace / f"{name}.json"
         log_path = workspace / f"{name}.log"
         env = os.environ.copy()
@@ -170,7 +190,17 @@ def parent(args: argparse.Namespace) -> None:
     runtime.mkdir(parents=True, exist_ok=True)
     workspace = Path(tempfile.mkdtemp(prefix="analysis-", dir=runtime))
     try:
-        evidence = run_detectors(media, media_type, workspace, args.gpu, args.videofact_gpu)
+        use_dfd = not args.no_dfd and os.getenv(
+            "MHUD_DFD_ENABLED", "true"
+        ).strip().lower() in {"1", "true", "yes", "on"}
+        use_videofact = not args.no_videofact and os.getenv(
+            "MHUD_VIDEOFACT_ENABLED", "true"
+        ).strip().lower() in {"1", "true", "yes", "on"}
+        if media_type == "video" and not (use_dfd or use_videofact):
+            raise ValueError("At least one video detector must be enabled")
+        evidence = run_detectors(
+            media, media_type, workspace, args.gpu, args.videofact_gpu, use_dfd, use_videofact
+        )
         request_root = workspace / "requests"
         request_root.mkdir()
         result_path = workspace / "result.json"
@@ -206,6 +236,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--model", help="Served model ID; auto-detected when vLLM serves exactly one model")
     parser.add_argument("--gpu", default="0", help="GPU for OmniAID or DFD-FCG")
     parser.add_argument("--videofact-gpu", default="", help="VideoFACT GPU; empty means CPU")
+    parser.add_argument("--no-dfd", action="store_true", help="Disable DFD-FCG and use VideoFACT only")
+    parser.add_argument("--no-videofact", action="store_true", help="Disable VideoFACT and use DFD-FCG only")
     parser.add_argument("--api-env", default="vllm124")
     parser.add_argument("--json", action="store_true", help="Print complete structured result instead of one text line")
     parser.add_argument("--keep-workspace", action="store_true")

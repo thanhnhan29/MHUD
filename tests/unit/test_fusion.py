@@ -51,6 +51,12 @@ class FusionTests(unittest.TestCase):
         self.assertEqual(fake.label, "fake")
         self.assertEqual(real.label, "real")
 
+    def test_video_dfd_only_is_low_strength(self):
+        result = fuse_video([evidence("dfd-fcg", "video", 0.70)], self.thresholds)
+        self.assertEqual(result.label, "fake")
+        self.assertEqual(result.evidence_strength, "low")
+        self.assertEqual(result.method, "dfd_only_calibrated_v1")
+
     def test_video_missing_dfd_uses_strict_threshold(self):
         fake = fuse_video([evidence("videofact", "video", 0.95)], self.thresholds)
         real = fuse_video([evidence("videofact", "video", 0.949)], self.thresholds)

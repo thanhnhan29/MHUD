@@ -81,9 +81,16 @@ def fuse_video(evidence: list[DetectorEvidence], thresholds: FusionThresholds) -
         else:
             strength = "medium"
 
+    if dfd is not None and vf is None:
+        method = "dfd_only_calibrated_v1"
+    elif dfd is None and vf is not None:
+        method = "videofact_only_strict_v1"
+    else:
+        method = "dfd_videofact_calibrated_v1"
+
     return FusionResult(
         label=label,
-        method="dfd_videofact_calibrated_v1",
+        method=method,
         evidence_strength=strength,
         details={
             "decision_reason": reason,

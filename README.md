@@ -44,6 +44,14 @@ by default; pass `--videofact-gpu 7` to put it on a GPU. If vLLM serves exactly
 one model, its model ID is detected automatically. Add `--json` for the complete
 structured result.
 
+Disable VideoFACT and use only DFD-FCG with `--no-videofact`, or persist this in
+`.env` with `MHUD_VIDEOFACT_ENABLED=false`. DFD-only results always report low
+evidence strength because the second detector is absent.
+
+Conversely, disable DFD-FCG with `--no-dfd` or `MHUD_DFD_ENABLED=false`.
+VideoFACT-only mode skips face preprocessing and is faster, but uses the strict
+single-detector fake threshold `0.95` and always reports low evidence strength.
+
 This one-shot command reloads detector models on every invocation. Use the
 persistent API mode below when processing multiple files or serving external
 clients.
@@ -90,7 +98,7 @@ example, this tested video setup keeps VideoFACT on CPU:
 
 ```bash
 python3 scripts/run_native.py serve --modalities video \
-  --dfd-gpu 5 --videofact-gpu '' --host 0.0.0.0
+  --no-dfd --videofact-gpu '' --host 0.0.0.0
 ```
 
 DFD-FCG requires CUDA. OmniAID and VideoFACT can run on CPU for verification,

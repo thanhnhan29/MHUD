@@ -70,12 +70,34 @@ def python_for(env_name: str, env_key: str) -> Path:
     )
 
 
-def selected_detectors(modalities: str) -> list[ProcessSpec]:
+def _env_enabled(name: str, default: bool = True) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def videofact_enabled(args: argparse.Namespace) -> bool:
+    return not args.no_videofact and _env_enabled("MHUD_VIDEOFACT_ENABLED", True)
+
+
+def dfd_enabled(args: argparse.Namespace) -> bool:
+    return not args.no_dfd and _env_enabled("MHUD_DFD_ENABLED", True)
+
+
+def selected_detectors(
+    modalities: str,
+    include_dfd: bool = True,
+    include_videofact: bool = True,
+) -> list[ProcessSpec]:
     if modalities == "image":
         return [SPECS["omniaid"]]
+    video_detectors = ([SPECS["dfd-fcg"]] if include_dfd else []) + (
+        [SPECS["videofact"]] if include_videofact else []
+    )
     if modalities == "video":
-        return [SPECS["dfd-fcg"], SPECS["videofact"]]
-    return [SPECS["omniaid"], SPECS["dfd-fcg"], SPECS["videofact"]]
+        return video_detectors
+    return [SPECS["omniaid"], *video_detectors]
 
 
 def common_env(request_root: Path) -> dict[str, str]:
@@ -120,7 +142,12 @@ def doctor(args: argparse.Namespace) -> int:
     request_root = (PROJECT_ROOT / ".runtime/requests").resolve()
     env = common_env(request_root)
     failures = 0
-    for spec in selected_detectors(args.modalities):
+    use_dfd = dfd_enabled(args)
+    use_videofact = videofact_enabled(args)
+    if args.modalities in {"video", "both"} and not (use_dfd or use_videofact):
+        print("No video detector enabled", file=sys.stderr)
+        return 1
+    for spec in selected_detectors(args.modalities, use_dfd, use_videofact):
         python = python_for(spec.env_name, spec.env_key)
         imports = {
             "omniaid": "import transformers,torchvision,PIL",
@@ -164,12 +191,16 @@ def doctor(args: argparse.Namespace) -> int:
             "OmniAID DINO": Path(omniaid_dino_path()),
         })
     if args.modalities in {"video", "both"}:
-        path_checks.update({
-            "DFD-FCG source": dfd_source(),
-            "DFD-FCG checkpoint": dfd_checkpoint(),
-            "VideoFACT source": videofact_source(),
-            "VideoFACT checkpoint": videofact_checkpoint(),
-        })
+        if use_dfd:
+            path_checks.update({
+                "DFD-FCG source": dfd_source(),
+                "DFD-FCG checkpoint": dfd_checkpoint(),
+            })
+        if use_videofact:
+            path_checks.update({
+                "VideoFACT source": videofact_source(),
+                "VideoFACT checkpoint": videofact_checkpoint(),
+            })
     for label, path in path_checks.items():
         exists = path.exists()
         print(f"{label}: {'OK' if exists else 'MISSING'} {path}")
@@ -220,9 +251,21 @@ def serve(args: argparse.Namespace) -> int:
     (PROJECT_ROOT / ".runtime/matplotlib").mkdir(parents=True, exist_ok=True)
     env = common_env(request_root)
     env["MHUD_ENABLED_MODALITIES"] = "image,video" if args.modalities == "both" else args.modalities
+    use_dfd = dfd_enabled(args)
+    use_videofact = videofact_enabled(args)
+    if args.modalities in {"video", "both"} and not (use_dfd or use_videofact):
+        raise ValueError("At least one video detector must be enabled")
+    env["MHUD_DFD_ENABLED"] = "true" if use_dfd else "false"
+    if not use_dfd:
+        env["DFD_WORKER_URL"] = ""
+        print("DFD-FCG disabled; video analysis will not run face-crop inference", flush=True)
+    env["MHUD_VIDEOFACT_ENABLED"] = "true" if use_videofact else "false"
+    if not use_videofact:
+        env["VIDEOFACT_WORKER_URL"] = ""
+        print("VideoFACT disabled; video analysis will use DFD-FCG only", flush=True)
     processes: list[subprocess.Popen] = []
 
-    for spec in selected_detectors(args.modalities):
+    for spec in selected_detectors(args.modalities, use_dfd, use_videofact):
         worker_env = env.copy()
         gpu = getattr(args, spec.gpu_key.lower())
         worker_env["CUDA_VISIBLE_DEVICES"] = str(gpu)
@@ -279,6 +322,8 @@ def parser() -> argparse.ArgumentParser:
         command = subparsers.add_parser(name)
         command.add_argument("--modalities", choices=("image", "video", "both"), default="both")
         command.add_argument("--api-env", default="vllm124")
+        command.add_argument("--no-dfd", action="store_true", help="Disable DFD-FCG and use VideoFACT only")
+        command.add_argument("--no-videofact", action="store_true", help="Disable VideoFACT and use DFD-FCG only")
     serve_parser = subparsers.choices["serve"]
     serve_parser.add_argument("--host", default="127.0.0.1")
     serve_parser.add_argument("--port", type=int, default=8080)

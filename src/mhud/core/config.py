@@ -38,7 +38,9 @@ class Settings:
     llm_native_video: bool = False
     omniaid_url: str | None = "http://127.0.0.1:8101"
     dfd_url: str | None = "http://127.0.0.1:8102"
+    dfd_enabled: bool = True
     videofact_url: str | None = "http://127.0.0.1:8103"
+    videofact_enabled: bool = True
     max_depth: int = 3
     max_subtasks: int = 3
     reflection: bool = True
@@ -63,7 +65,9 @@ class Settings:
             llm_native_video=_bool_env("MHUD_LLM_NATIVE_VIDEO", False),
             omniaid_url=os.getenv("OMNIAID_WORKER_URL", "http://127.0.0.1:8101") or None,
             dfd_url=os.getenv("DFD_WORKER_URL", "http://127.0.0.1:8102") or None,
+            dfd_enabled=_bool_env("MHUD_DFD_ENABLED", True),
             videofact_url=os.getenv("VIDEOFACT_WORKER_URL", "http://127.0.0.1:8103") or None,
+            videofact_enabled=_bool_env("MHUD_VIDEOFACT_ENABLED", True),
             max_depth=int(os.getenv("MHUD_MAX_DEPTH", "3")),
             max_subtasks=int(os.getenv("MHUD_MAX_SUBTASKS", "3")),
             reflection=_bool_env("MHUD_REFLECTION", True),
