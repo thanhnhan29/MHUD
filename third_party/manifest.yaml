@@ -1,0 +1,44 @@
+{
+  "sources": {
+    "OmniAID": {
+      "url": "https://github.com/yunncheng/OmniAID.git",
+      "commit": "60965f48a93cebbbe5ecf1f16a8bcd09c0a6fedb",
+      "license": "MIT",
+      "patches": []
+    },
+    "DFD-FCG": {
+      "url": "https://github.com/thanhnhan29/trident.git",
+      "commit": "3c0b8408ea5027b2b642d8d17ea13b8aa43e02b4",
+      "license": "UNVERIFIED",
+      "patches": ["third_party/patches/dfd-environment.patch"]
+    },
+    "videofact-wacv-2024": {
+      "url": "https://github.com/ductai199x/videofact-wacv-2024.git",
+      "commit": "b928ec9ee99217863095bd4b701190cdfb37e86a",
+      "license": "CC-BY-NC-4.0",
+      "patches": []
+    }
+  },
+  "weights": {
+    "omniaid": {
+      "path": "omniaid/checkpoint_omniaid_dino.pth",
+      "url": "https://huggingface.co/Yunncheng/OmniAID/resolve/main/checkpoint_omniaid_dino.pth",
+      "sha256": "536e2079c79f49c3a0610bd2013a4aefb62285f0bf236918cbb30de1574d77c2"
+    },
+    "omniaid-dinov3": {
+      "path": "omniaid/dinov3",
+      "kind": "directory",
+      "url": null
+    },
+    "dfd-fcg": {
+      "path": "dfd-fcg/weights.ckpt",
+      "url": null,
+      "sha256": "70a47c827ede1ddca716404ec518913e26eb316ab57e41528fb191aaae7e4db6"
+    },
+    "videofact-df": {
+      "path": "videofact/weights/videofact_df.ckpt",
+      "url": "https://www.dropbox.com/scl/fi/euwth7njdi3nj3wi7o8zu/videofact_df.ckpt?rlkey=hwruc4bui47giukx5urlf1p5j&dl=1",
+      "sha256": "ed35bbe1ff818db6b936e23181b524f440b3fc9f09104f6ce0e621d1875a1625"
+    }
+  }
+}

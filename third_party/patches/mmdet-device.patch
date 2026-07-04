@@ -1,0 +1,14 @@
+diff --git a/models/MMDet.py b/models/MMDet.py
+index eef3986..1fdf152 100644
+--- a/models/MMDet.py
++++ b/models/MMDet.py
+@@ -20,7 +20,8 @@ class MMEncoder(nn.Module):
+         self.model_name = get_model_name_from_path(self.model_path)
+         self.load_8bit = config['load_8bit']
+         self.load_4bit = config['load_4bit']
+-        self.tokenizer, self.model, self.image_processor, self.context_len = load_llava_pretrained_model(model_path=self.model_path, model_base=self.model_base, load_8bit=self.load_8bit, load_4bit=self.load_4bit, model_name=self.model_name)
++        self.lmm_device = config.get('lmm_device', 'cuda')
++        self.tokenizer, self.model, self.image_processor, self.context_len = load_llava_pretrained_model(model_path=self.model_path, model_base=self.model_base, load_8bit=self.load_8bit, load_4bit=self.load_4bit, model_name=self.model_name, device=self.lmm_device)
+         self.vision_tower = self.model.get_vision_tower().vision_tower
+         vision_tower_config_path = getattr(self.vision_tower.config, "_name_or_path")
+         self.visual_processor = AutoProcessor.from_pretrained(vision_tower_config_path)

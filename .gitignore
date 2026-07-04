@@ -8,6 +8,8 @@ __pycache__/
 .venv/
 .env
 **/.git.local-backup/
+.third_party/
+.runtime/
 
 # Build/evaluation artifacts
 build/
@@ -34,6 +36,7 @@ videofact_typeb_outputs/
 # External cloned model repos and local packages
 DFD-FCG/
 MM-Det/
+OmniAID/
 videofact-wacv-2024/
 pkgs/
 

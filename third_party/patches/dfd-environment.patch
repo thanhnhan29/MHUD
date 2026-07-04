@@ -1,0 +1,10 @@
+diff --git a/environment.yml b/environment.yml
+index e36a5b0..ad4e101 100755
+--- a/environment.yml
++++ b/environment.yml
+@@ -1,4 +1,5 @@
+ name: dfd-fcg
++# MHUD supplies CUDA runtime packages from the detector worker base image.
+ channels:
+   - defaults
+ dependencies:

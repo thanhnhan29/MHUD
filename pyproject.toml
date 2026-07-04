@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mhud"
+version = "0.1.0"
+description = "Self-hosted detector-first deepfake analysis agent"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "Research use; see third-party license notices"}
+dependencies = [
+  "fastapi>=0.115",
+  "httpx>=0.27",
+  "pillow>=10",
+  "pydantic>=2.8",
+  "python-multipart>=0.0.9",
+  "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+video = ["opencv-python-headless>=4.8"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[project.scripts]
+mhud = "mhud.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["mhud*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = ["gpu: requires configured model weights and an NVIDIA GPU"]

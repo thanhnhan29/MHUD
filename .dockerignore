@@ -1,0 +1,14 @@
+.git
+.venv
+**/__pycache__
+**/*.pyc
+.runtime
+/models
+/legacy
+/notebooks
+/logs
+*_outputs
+*.pth
+*.pt
+*.ckpt
+*.safetensors
