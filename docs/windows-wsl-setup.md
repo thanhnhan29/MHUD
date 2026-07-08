@@ -69,9 +69,9 @@ Verify the copied weights:
 
 ```bash
 sha256sum \
-  OmniAID/checkpoint_omniaid_dino.pth \
-  DFD-FCG/checkpoint/weights.ckpt \
-  videofact-wacv-2024/weights/videofact_df.ckpt
+  models/omniaid/checkpoint_omniaid_dino.pth \
+  models/dfd-fcg/weights.ckpt \
+  models/videofact/videofact_df.ckpt
 ```
 
 Expected hashes, in order:
@@ -85,7 +85,7 @@ ed35bbe1ff818db6b936e23181b524f440b3fc9f09104f6ce0e621d1875a1625
 This should print no zero-length DINO files:
 
 ```bash
-find OmniAID/models--facebook--dinov3-vitl16-pretrain-lvd1689m \
+find models/omniaid/models--facebook--dinov3-vitl16-pretrain-lvd1689m \
   -type f -size 0 -print
 ```
 
@@ -130,7 +130,7 @@ grep -v -e extra-index-url .third_party/src/OmniAID/requirements.txt \
 DFD-FCG (filter obsolete GPU/runtime pins):
 
 ```bash
-grep -v -e '^torch==' DFD-FCG/requirements.txt \
+grep -v -e '^torch==' .third_party/src/DFD-FCG/requirements.txt \
   | grep -v -e '^torchvision==' | grep -v -e '^torchaudio==' \
   | grep -v -e '^triton==' | grep -v -e '^bitsandbytes==' \
   | grep -v -e '^nvidia-' | grep -v -e '^sympy==' \
@@ -151,7 +151,7 @@ grep -v -e '^torch==' DFD-FCG/requirements.txt \
 VideoFACT:
 
 ```bash
-grep -v -e '^torch==' videofact-wacv-2024/requirements.txt \
+grep -v -e '^torch==' .third_party/src/videofact-wacv-2024/requirements.txt \
   | grep -v -e '^torchvision==' | grep -v -e '^torchaudio==' \
   | grep -v -e '^triton==' | grep -v -e '^nvidia-' \
   | grep -v -e '^sympy==' | grep -v -e '^typing_extensions==' \
@@ -178,11 +178,11 @@ Torch 2.8 removed `LinearLR(verbose=...)`. Preserve the original config and
 create a runtime copy without that key:
 
 ```bash
-mkdir -p .runtime
+mkdir -p configs
 sed '/^lr_scheduler:/,/^[^[:space:]]/ {
   /^[[:space:]]\{2\}verbose:/d
-}' DFD-FCG/checkpoint/setting.yaml \
-  > .runtime/dfd-setting-cu128.yaml
+}' .third_party/src/DFD-FCG/checkpoint/setting.yaml \
+  > configs/dfd-setting-cu128.yaml
 ```
 
 ## 7. Configure `.env`
@@ -195,12 +195,13 @@ MHUD_DFD_PYTHON=/home/cpu13374/miniforge3/envs/dfd-fcg/bin/python
 MHUD_VIDEOFACT_PYTHON=/home/cpu13374/miniforge3/envs/videofact/bin/python
 MHUD_API_PYTHON=/home/cpu13374/miniforge3/envs/mhud-api/bin/python
 OMNIAID_SOURCE=/home/cpu13374/Selab/TRIDENT_MM26MGC/.third_party/src/OmniAID
-OMNIAID_CHECKPOINT=/home/cpu13374/Selab/TRIDENT_MM26MGC/OmniAID/checkpoint_omniaid_dino.pth
+OMNIAID_CHECKPOINT=/home/cpu13374/Selab/TRIDENT_MM26MGC/models/omniaid/checkpoint_omniaid_dino.pth
+OMNIAID_DINO_PATH=/home/cpu13374/Selab/TRIDENT_MM26MGC/models/omniaid/models--facebook--dinov3-vitl16-pretrain-lvd1689m/snapshots/ea8dc2863c51be0a264bab82070e3e8836b02d51
 DFD_SOURCE=/home/cpu13374/Selab/TRIDENT_MM26MGC/.third_party/src/DFD-FCG
-DFD_CHECKPOINT=/home/cpu13374/Selab/TRIDENT_MM26MGC/DFD-FCG/checkpoint/weights.ckpt
-DFD_CONFIG=/home/cpu13374/Selab/TRIDENT_MM26MGC/.runtime/dfd-setting-cu128.yaml
+DFD_CHECKPOINT=/home/cpu13374/Selab/TRIDENT_MM26MGC/models/dfd-fcg/weights.ckpt
+DFD_CONFIG=/home/cpu13374/Selab/TRIDENT_MM26MGC/configs/dfd-setting-cu128.yaml
 VIDEOFACT_SOURCE=/home/cpu13374/Selab/TRIDENT_MM26MGC/.third_party/src/videofact-wacv-2024
-VIDEOFACT_DF_CHECKPOINT=/home/cpu13374/Selab/TRIDENT_MM26MGC/videofact-wacv-2024/weights/videofact_df.ckpt
+VIDEOFACT_DF_CHECKPOINT=/home/cpu13374/Selab/TRIDENT_MM26MGC/models/videofact/videofact_df.ckpt
 MHUD_DFD_ENABLED=true
 MHUD_VIDEOFACT_ENABLED=true
 OMNIAID_GPU=0

@@ -32,6 +32,10 @@ class VideoFACTBackend:
         if not checkpoint.is_file():
             raise FileNotFoundError(f"VideoFACT checkpoint not found: {checkpoint}")
         linked_checkpoint = weights_dir / "videofact_df.ckpt"
+        if linked_checkpoint.is_symlink():
+            linked_checkpoint.unlink()
+        elif linked_checkpoint.exists() and linked_checkpoint.resolve() != checkpoint.resolve():
+            raise FileExistsError(f"Unexpected VideoFACT checkpoint file already exists: {linked_checkpoint}")
         if not linked_checkpoint.exists():
             linked_checkpoint.symlink_to(checkpoint)
         os.chdir(source)
