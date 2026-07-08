@@ -5,6 +5,7 @@ from pathlib import Path
 import httpx
 
 from mhud.core.schemas import AnalysisResult
+from mhud.ooc.schemas import OOCResult
 
 
 class MHUDClient:
@@ -25,6 +26,23 @@ class MHUDClient:
             )
         response.raise_for_status()
         return AnalysisResult.model_validate(response.json())
+
+    def analyze_ooc(self, *, text: str, image_path: str | Path, reference_text: str | None = None) -> OOCResult:
+        media_path = Path(image_path).expanduser().resolve()
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        data = {"text": text}
+        if reference_text is not None:
+            data["reference_text"] = reference_text
+        with media_path.open("rb") as handle:
+            response = httpx.post(
+                f"{self.base_url}/v1/ooc/analyze",
+                headers=headers,
+                data=data,
+                files={"file": (media_path.name, handle, "application/octet-stream")},
+                timeout=self.timeout,
+            )
+        response.raise_for_status()
+        return OOCResult.model_validate(response.json())
 
     def models(self) -> list[dict]:
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}

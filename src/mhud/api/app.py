@@ -4,20 +4,27 @@ import asyncio
 import secrets
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 
 from mhud.core.config import Settings
 from mhud.core.errors import DetectorUnavailableError, LLMResponseError, MediaValidationError
+from mhud.ooc import OOCDFSAgent
 from mhud.service import ForensicAgent
 
 
-def create_app(settings: Settings | None = None, agent: ForensicAgent | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    agent: ForensicAgent | None = None,
+    ooc_agent: OOCDFSAgent | None = None,
+) -> FastAPI:
     settings = settings or Settings.from_env()
     agent = agent or ForensicAgent.from_settings(settings)
+    ooc_agent = ooc_agent or OOCDFSAgent.from_settings(settings)
     app = FastAPI(title="MHUD Deepfake Analysis API", version="0.1.0")
     app.state.settings = settings
     app.state.agent = agent
+    app.state.ooc_agent = ooc_agent
 
     async def authorize(authorization: Annotated[str | None, Header()] = None) -> None:
         expected = settings.api_key
@@ -72,6 +79,31 @@ def create_app(settings: Settings | None = None, agent: ForensicAgent | None = N
             return result.model_dump(mode="json")
         except asyncio.TimeoutError as exc:
             raise HTTPException(status_code=504, detail="Analysis request timed out") from exc
+        finally:
+            agent.media_manager.cleanup(asset)
+
+    @app.post("/v1/ooc/analyze", dependencies=[Depends(authorize)])
+    async def analyze_ooc(
+        text: Annotated[str, Form()],
+        file: Annotated[UploadFile, File()],
+        reference_text: Annotated[str | None, Form()] = None,
+    ):
+        asset = agent.media_manager.ingest_fileobj(file.file, file.filename or "upload")
+        try:
+            if asset.modality != "image":
+                raise MediaValidationError("OOC analysis supports image inputs only")
+            result = await asyncio.wait_for(
+                ooc_agent.run(
+                    text=text,
+                    image_path=asset.path,
+                    reference_text=reference_text,
+                    request_id=asset.request_id,
+                ),
+                timeout=settings.request_timeout,
+            )
+            return result.model_dump(mode="json")
+        except asyncio.TimeoutError as exc:
+            raise HTTPException(status_code=504, detail="OOC analysis request timed out") from exc
         finally:
             agent.media_manager.cleanup(asset)
 
