@@ -49,8 +49,25 @@ class DetectorCoordinator:
             )
         return cls(clients)
 
-    async def detect(self, media: MediaAsset) -> list[DetectorEvidence]:
-        selected = [client for client in self.clients if client.modality == media.modality]
+    async def detect(
+        self, 
+        media: MediaAsset,
+        use_omniaid: bool = True,
+        use_dfd: bool = True,
+        use_videofact: bool = True
+    ) -> list[DetectorEvidence]:
+        selected = []
+        for client in self.clients:
+            if client.modality == media.modality:
+                # Kiểm tra công tắc trước khi đưa vào danh sách chạy
+                if client.name == "omniaid" and not use_omniaid:
+                    continue
+                if client.name == "dfd-fcg" and not use_dfd:
+                    continue
+                if client.name == "videofact" and not use_videofact:
+                    continue
+                selected.append(client)
+                
         if not selected:
             return []
         return list(await asyncio.gather(*(client.infer(media) for client in selected)))

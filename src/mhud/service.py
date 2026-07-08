@@ -58,10 +58,27 @@ class ForensicAgent:
         finally:
             self.media_manager.cleanup(asset)
 
-    async def analyze_asset(self, asset: MediaAsset) -> AnalysisResult:
+    # async def analyze_asset(self, asset: MediaAsset) -> AnalysisResult:
+    #     total_start = time.perf_counter()
+    #     detector_start = time.perf_counter()
+    #     evidence = await self.detectors.detect(asset)
+    #     detector_ms = (time.perf_counter() - detector_start) * 1000.0
+    async def analyze_asset(
+        self, 
+        asset: MediaAsset,
+        use_omniaid: bool = True,
+        use_dfd: bool = True,
+        use_videofact: bool = True
+    ) -> AnalysisResult:
         total_start = time.perf_counter()
         detector_start = time.perf_counter()
-        evidence = await self.detectors.detect(asset)
+        
+        evidence = await self.detectors.detect(
+            asset,
+            use_omniaid=use_omniaid,
+            use_dfd=use_dfd,
+            use_videofact=use_videofact
+        )
         detector_ms = (time.perf_counter() - detector_start) * 1000.0
 
         fusion = fuse_evidence(asset.modality, evidence, self.settings.thresholds)

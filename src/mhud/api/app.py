@@ -1,4 +1,5 @@
 from __future__ import annotations
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 
 import asyncio
 import secrets
@@ -65,10 +66,33 @@ def create_app(settings: Settings | None = None, agent: ForensicAgent | None = N
         )
 
     @app.post("/v1/analyze", dependencies=[Depends(authorize)])
-    async def analyze(file: Annotated[UploadFile, File()]):
+    # async def analyze(file: Annotated[UploadFile, File()]):
+    #     asset = agent.media_manager.ingest_fileobj(file.file, file.filename or "upload")
+    #     try:
+    #         result = await asyncio.wait_for(agent.analyze_asset(asset), timeout=settings.request_timeout)
+    #         return result.model_dump(mode="json")
+    #     except asyncio.TimeoutError as exc:
+    #         raise HTTPException(status_code=504, detail="Analysis request timed out") from exc
+    #     finally:
+    #         agent.media_manager.cleanup(asset)
+    async def analyze(
+        file: Annotated[UploadFile, File()],
+        use_omniaid: Annotated[bool, Form()] = True,
+        use_dfd: Annotated[bool, Form()] = True,
+        use_videofact: Annotated[bool, Form()] = True,
+    ):
         asset = agent.media_manager.ingest_fileobj(file.file, file.filename or "upload")
         try:
-            result = await asyncio.wait_for(agent.analyze_asset(asset), timeout=settings.request_timeout)
+            # Truyền các công tắc này xuống cho Agent xử lý
+            result = await asyncio.wait_for(
+                agent.analyze_asset(
+                    asset, 
+                    use_omniaid=use_omniaid, 
+                    use_dfd=use_dfd, 
+                    use_videofact=use_videofact
+                ), 
+                timeout=settings.request_timeout
+            )
             return result.model_dump(mode="json")
         except asyncio.TimeoutError as exc:
             raise HTTPException(status_code=504, detail="Analysis request timed out") from exc
