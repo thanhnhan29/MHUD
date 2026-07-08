@@ -23,7 +23,7 @@ redistribution license. See [third-party notes](third_party/README.md).
 
 ## Simplest usage: media path to text
 
-When vLLM is already running, no API server or Docker is needed. One command
+When vLLM is already running, no API server is needed. One command
 loads the appropriate real detectors, runs fusion and DFS, prints the answer,
 then exits:
 
@@ -56,13 +56,13 @@ This one-shot command reloads detector models on every invocation. Use the
 persistent API mode below when processing multiple files or serving external
 clients.
 
-## Quick start without Docker
+## Quick start: native WSL
 
 Requirements:
 
 - an external OpenAI-compatible multimodal vLLM server
-- the existing `omniaid`, `dfd-fcg`, `videofact`, and `vllm124` Conda environments
-- detector source and weights (the native runner discovers the existing checkout layout automatically)
+- the `omniaid`, `dfd-fcg`, `videofact`, and `mhud-api` Conda environments
+- detector source under `.third_party/src` and weights under `models/`
 
 ```bash
 cp .env.example .env
@@ -74,7 +74,7 @@ the vLLM models endpoint:
 ```env
 MHUD_API_KEY=change-me
 MHUD_NATIVE_LLM_BASE_URL=http://127.0.0.1:22002/v1
-LLM_MODEL=/raid/hvtham/SoccerNet/Qwen3.5-9B
+LLM_MODEL=../Qwen3.5-4B
 ```
 
 Check environments, weights, CUDA and vLLM:
@@ -128,9 +128,7 @@ CUDA_VISIBLE_DEVICES=5 /raid/hvtham/TTPhuc/envs/dfd-fcg/bin/python \
 Use the same key configured in `.env`. If `MHUD_API_KEY` is empty, the
 authorization header is not required.
 
-See [native deployment](docs/native.md) for vLLM startup, environment overrides,
-readiness checks, and Internet exposure. Docker Compose remains optional and is
-documented in [deployment notes](docs/deployment.md).
+See [native deployment](docs/native.md) and [Windows + WSL setup](docs/windows-wsl-setup.md) for vLLM startup, environment overrides, readiness checks, and machine rebuild steps.
 
 ## Python client
 
@@ -176,14 +174,14 @@ The core tests do not require detector weights or a GPU:
 PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-GPU tests are opt-in and require the native or Compose workers to be ready.
+GPU tests are opt-in and require the native workers to be ready.
 
 ## Repository layout
 
 - `src/mhud`: public package, orchestration, DFS agent, fusion and API
 - `workers`: persistent detector worker services
 - `third_party`: pinned source manifest, patches and license notes
-- `docker` / `compose.yaml`: optional container deployment
+- `.third_party/src`: bootstrapped detector source checkouts
+- `models`: local checkpoints and DINO cache used by native WSL inference
 
-See [architecture](docs/architecture.md), [API contract](docs/api.md), and
-[deployment notes](docs/deployment.md).
+See [architecture](docs/architecture.md), [API contract](docs/api.md), and [native deployment](docs/native.md).

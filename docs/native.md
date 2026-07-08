@@ -1,7 +1,6 @@
 # Native Conda deployment
 
-Docker is not required. Each detector runs as a persistent process under its
-own existing Conda environment, while the API uses `vllm124`. The worker HTTP
+This project is deployed as a native WSL2 application. Each detector runs as a persistent process under its own Conda environment, while the API uses `mhud-api`. The worker HTTP
 server uses only Python's standard library, so `fastapi` and `pydantic` do not
 need to be installed into the detector environments.
 
@@ -68,16 +67,16 @@ The launcher auto-detects these environments on this machine:
 /raid/hvtham/TTPhuc/envs/omniaid
 /raid/hvtham/TTPhuc/envs/dfd-fcg
 /raid/hvtham/TTPhuc/envs/videofact
-/raid/hvtham/TTPhuc/envs/vllm124
+/home/cpu13374/miniforge3/envs/mhud-api
 ```
 
 It also discovers the existing sources and weights without copying them:
 
 ```text
-OmniAID/checkpoint_omniaid_dino.pth
-OmniAID/models--facebook--dinov3-vitl16-pretrain-lvd1689m/snapshots/...
-DFD-FCG/checkpoint/weights.ckpt
-videofact-wacv-2024/weights/videofact_df.ckpt
+models/omniaid/checkpoint_omniaid_dino.pth
+models/omniaid/models--facebook--dinov3-vitl16-pretrain-lvd1689m/snapshots/...
+models/dfd-fcg/weights.ckpt
+models/videofact/videofact_df.ckpt
 ```
 
 Override environment locations when moving the project to another machine:
@@ -102,14 +101,14 @@ curl http://127.0.0.1:22002/v1/models
 ```
 
 On this machine the verified served model ID is
-`/raid/hvtham/SoccerNet/Qwen3.5-9B`. If the endpoint is not running, select a
+`../Qwen3.5-4B`. If the endpoint is not running, select a
 GPU with enough free memory and start it separately:
 
 ```bash
 GPU_ID=5  # change this after checking nvidia-smi
-CUDA_VISIBLE_DEVICES="$GPU_ID" /raid/hvtham/TTPhuc/envs/vllm124/bin/vllm serve \
-  /raid/hvtham/SoccerNet/Qwen3.5-9B \
-  --served-model-name /raid/hvtham/SoccerNet/Qwen3.5-9B \
+CUDA_VISIBLE_DEVICES="$GPU_ID" /home/cpu13374/miniforge3/envs/mhud-api/bin/vllm serve \
+  ../Qwen3.5-4B \
+  --served-model-name ../Qwen3.5-4B \
   --host 127.0.0.1 --port 22002 --max-model-len 25000
 ```
 
@@ -124,11 +123,10 @@ Then edit `.env`:
 ```env
 MHUD_API_KEY=change-me
 MHUD_NATIVE_LLM_BASE_URL=http://127.0.0.1:22002/v1
-LLM_MODEL=/raid/hvtham/SoccerNet/Qwen3.5-9B
+LLM_MODEL=../Qwen3.5-4B
 ```
 
-The native launcher reads `.env`. `MHUD_NATIVE_LLM_BASE_URL` exists because a
-Docker API uses `host.docker.internal`, whereas a native API uses localhost.
+The native launcher reads `.env`. `MHUD_NATIVE_LLM_BASE_URL` should point at the localhost vLLM endpoint in WSL.
 
 ## Validate before serving
 
