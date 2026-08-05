@@ -14,6 +14,12 @@ assert SPEC and SPEC.loader
 module = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(module)
 
+DFS_BATCH_SCRIPT = Path(__file__).resolve().parents[2] / "scripts/run_public_val_dfs_batch.py"
+DFS_BATCH_SPEC = importlib.util.spec_from_file_location("run_public_val_dfs_batch", DFS_BATCH_SCRIPT)
+assert DFS_BATCH_SPEC and DFS_BATCH_SPEC.loader
+dfs_batch = importlib.util.module_from_spec(DFS_BATCH_SPEC)
+DFS_BATCH_SPEC.loader.exec_module(dfs_batch)
+
 
 class PublicValInferenceTests(unittest.TestCase):
     def test_resolves_manifest_sample_inside_public_val(self) -> None:
@@ -69,6 +75,22 @@ class PublicValInferenceTests(unittest.TestCase):
         self.assertEqual(payload["split"], "public_val")
         self.assertEqual(payload["model"], "Qwen3.5-9B")
         self.assertEqual(payload["analysis"], analysis)
+
+    def test_batch_limits_manifest_rows_and_resumes_completed_ids(self) -> None:
+        rows = [{"sample_id": f"s-{index}"} for index in range(4)]
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "results.jsonl"
+            output.write_text('{"sample_id": "s-1", "status": "ok"}\n', encoding="utf-8")
+
+            selected = dfs_batch.select_rows(rows, limit=3, completed=dfs_batch.load_completed_ids(output))
+
+            self.assertEqual([row["sample_id"] for row in selected], ["s-0", "s-2"])
+
+    def test_visual_only_fusion_is_explicitly_low_confidence(self) -> None:
+        fusion = dfs_batch.visual_only_fusion()
+
+        self.assertEqual(fusion.method, "dfs_visual_only")
+        self.assertEqual(fusion.evidence_strength, "low")
 
 
 if __name__ == "__main__":
