@@ -137,6 +137,8 @@ async def analyze_one(
             "evidence_strength": "low",
             "verdict": draft.proposed_verdict,
             "analysis": draft.model_dump(mode="json"),
+            "dfs_stages": list(dfs.stage_summaries),
+            "dfs_calls": len(dfs.stage_summaries),
             "timings": {"dfs_ms": round((time.perf_counter() - started) * 1000.0, 3)},
             "model": model,
         }
