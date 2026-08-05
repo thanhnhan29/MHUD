@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
+export VLLM_USE_FLASHINFER_SAMPLER=0
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VLLM_BIN="${VLLM_BIN:-/home/stackops/miniconda3/envs/vllm124/bin/vllm}"
 MODEL_REF="${1:-${QWEN_MODEL_PATH:-/home/stackops/SoccerNet/Qwen3.5-9B}}"
@@ -14,9 +15,18 @@ GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.90}"
 if [[ -f /home/stackops/miniconda3/etc/profile.d/conda.sh ]]; then
   # Keep the launcher independent from the currently activated environment.
   source /home/stackops/miniconda3/etc/profile.d/conda.sh
-  if [[ "${CONDA_DEFAULT_ENV:-}" != "vllm124" ]]; then
+if [[ "${CONDA_DEFAULT_ENV:-}" != "vllm124" ]]; then
     conda activate vllm124
   fi
+fi
+export CUDA_HOME="${CONDA_PREFIX:-/home/stackops/miniconda3/envs/vllm124}"
+export CUDA_PATH="$CUDA_HOME"
+export CUDA_TARGET="$CUDA_HOME/targets/x86_64-linux"
+export PATH="$CUDA_HOME/bin:$PATH"
+if [[ -d "$CUDA_TARGET" ]]; then
+  export CPATH="$CUDA_TARGET/include${CPATH:+:$CPATH}"
+  export LIBRARY_PATH="$CUDA_TARGET/lib:$CUDA_TARGET/lib/stubs:$CUDA_HOME/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
+  export LD_LIBRARY_PATH="$CUDA_TARGET/lib:$CUDA_HOME/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
 export LD_LIBRARY_PATH="${CONDA_PREFIX:-/home/stackops/miniconda3/envs/vllm124}/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 set -u
