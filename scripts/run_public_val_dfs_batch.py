@@ -14,6 +14,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from tqdm import tqdm
+
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -182,11 +184,13 @@ async def run_batch(
 
     tasks = [asyncio.create_task(bounded(row)) for row in rows]
     with output.open("a", encoding="utf-8") as handle:
-        for task in asyncio.as_completed(tasks):
-            result = await task
-            handle.write(json.dumps(result, ensure_ascii=False) + "\n")
-            handle.flush()
-            print(f"[{result['status']}] {result.get('sample_id', '')}", flush=True)
+        with tqdm(total=len(tasks), desc="DFS public_val", unit="sample") as progress:
+            for task in asyncio.as_completed(tasks):
+                result = await task
+                handle.write(json.dumps(result, ensure_ascii=False) + "\n")
+                handle.flush()
+                progress.update(1)
+                progress.set_postfix(last=result.get("status", "unknown"), refresh=False)
 
 
 def parse_args() -> argparse.Namespace:
