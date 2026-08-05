@@ -21,6 +21,12 @@ assert DFS_BATCH_SPEC and DFS_BATCH_SPEC.loader
 dfs_batch = importlib.util.module_from_spec(DFS_BATCH_SPEC)
 DFS_BATCH_SPEC.loader.exec_module(dfs_batch)
 
+PLOT_SCRIPT = Path(__file__).resolve().parents[2] / "scripts/plot_public_val_dfs_figures.py"
+PLOT_SPEC = importlib.util.spec_from_file_location("plot_public_val_dfs_figures", PLOT_SCRIPT)
+assert PLOT_SPEC and PLOT_SPEC.loader
+plot_module = importlib.util.module_from_spec(PLOT_SPEC)
+PLOT_SPEC.loader.exec_module(plot_module)
+
 
 class PublicValInferenceTests(unittest.TestCase):
     def test_resolves_manifest_sample_inside_public_val(self) -> None:
@@ -205,6 +211,14 @@ class PublicValInferenceTests(unittest.TestCase):
         self.assertEqual(result.artifact_labels, ["Temporal Artifacts"])
         self.assertEqual(result.artifact_evidence[0].label, "Temporal Artifacts")
         self.assertEqual(result.out_of_taxonomy, ["Made Up Artifact"])
+
+    def test_plot_metric_helper_computes_artifact_precision_recall(self) -> None:
+        metrics = plot_module.binary_metrics(
+            ground_truth={"Temporal Artifacts", "Flicker"},
+            predicted={"Temporal Artifacts", "Noise"},
+        )
+
+        self.assertEqual(metrics, {"tp": 1, "fp": 1, "fn": 1, "precision": 0.5, "recall": 0.5, "f1": 0.5})
 
 
 if __name__ == "__main__":
