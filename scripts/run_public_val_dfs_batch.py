@@ -65,7 +65,7 @@ def load_completed_ids(output: Path) -> set[str]:
         except json.JSONDecodeError:
             continue
         sample_id = str(payload.get("sample_id") or "").strip()
-        if sample_id and payload.get("status") in {"ok", "error"}:
+        if sample_id and payload.get("status") == "ok":
             completed.add(sample_id)
     return completed
 

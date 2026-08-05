@@ -86,6 +86,19 @@ class PublicValInferenceTests(unittest.TestCase):
 
             self.assertEqual([row["sample_id"] for row in selected], ["s-0", "s-2"])
 
+    def test_batch_resume_retries_error_records(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "results.jsonl"
+            output.write_text(
+                '{"sample_id": "s-error", "status": "error"}\n'
+                '{"sample_id": "s-ok", "status": "ok"}\n',
+                encoding="utf-8",
+            )
+
+            completed = dfs_batch.load_completed_ids(output)
+
+            self.assertEqual(completed, {"s-ok"})
+
     def test_visual_only_fusion_is_explicitly_low_confidence(self) -> None:
         fusion = dfs_batch.visual_only_fusion()
 
