@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Batch visual-only DFS inference for TRIDENT public validation videos."""
+"""Batch detector-guided DFS inference for TRIDENT public validation videos."""
 
 from __future__ import annotations
 
@@ -22,9 +22,13 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "src"))
 
 from run_dfs_deepfake import check_vllm, load_dotenv, public_root  # noqa: E402
+from mhud.agent.artifact_parser import parse_artifacts_with_llm  # noqa: E402
 from mhud.agent.dfs import DeepfakeDFSAgent  # noqa: E402
-from mhud.core.config import Settings  # noqa: E402
-from mhud.core.schemas import FusionResult  # noqa: E402
+from mhud.agent.guardrails import apply_hybrid_guardrail  # noqa: E402
+from mhud.artifacts import track_artifact_labels  # noqa: E402
+from mhud.core.config import FusionThresholds, Settings  # noqa: E402
+from mhud.core.schemas import DetectorEvidence, FusionResult  # noqa: E402
+from mhud.detectors.fusion import fuse_evidence  # noqa: E402
 from mhud.llm.client import OpenAICompatibleLLM  # noqa: E402
 from mhud.llm.media import prepare_media_content  # noqa: E402
 from mhud.media.manager import MediaManager  # noqa: E402
@@ -81,8 +85,142 @@ def visual_only_fusion() -> FusionResult:
     )
 
 
-def build_dfs_metadata(stages: list[str]) -> dict[str, Any]:
-    return {"mode": "visual_only", "stages": list(stages), "calls": len(stages)}
+def build_dfs_metadata(
+    stages: list[str],
+    *,
+    mode: str = "visual_only",
+    artifact_parser_calls: int = 0,
+) -> dict[str, Any]:
+    return {
+        "mode": mode,
+        "stages": list(stages),
+        "calls": len(stages),
+        "artifact_parser_calls": artifact_parser_calls,
+    }
+
+
+def _float_or_none(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _label_or_none(value: Any) -> str | None:
+    label = str(value or "").strip().lower()
+    return label if label in {"real", "fake"} else None
+
+
+def detector_evidence_from_score_row(row: dict[str, Any]) -> list[DetectorEvidence]:
+    """Convert one public detector-score row into the normal MHUD evidence schema."""
+
+    thresholds = row.get("thresholds") or {}
+    dfd_score = _float_or_none(row.get("dfd_mean_score"))
+    dfd_label = _label_or_none(row.get("dfd_prediction"))
+    dfd_status = str(row.get("dfd_status") or "error").strip().lower()
+    dfd_ok = dfd_status == "ok" and dfd_score is not None and dfd_label is not None
+    vf_mean_score = _float_or_none(row.get("videofact_mean_score"))
+    vf_max_score = _float_or_none(row.get("videofact_max_score"))
+    # The exported VideoFACT prediction/decision_reason is based on the
+    # highest frame score. Use that same score for fusion while retaining the
+    # mean score in details for analysis.
+    vf_score = vf_max_score if vf_max_score is not None else vf_mean_score
+    vf_label = _label_or_none(row.get("videofact_prediction"))
+    vf_ok = vf_score is not None and vf_label is not None
+    source_details = {
+        "source": "public_val_detector_score_file",
+        "sample_id": row.get("sample_id") or row.get("question_id"),
+        "decision_reason": row.get("decision_reason"),
+        "imported_prediction": _label_or_none(row.get("prediction")),
+        "mean_score": dfd_score,
+        "max_score": _float_or_none(row.get("dfd_max_score")),
+        "score_used_for_fusion": "mean_score",
+        "thresholds": thresholds,
+    }
+    dfd = DetectorEvidence(
+        name="dfd-fcg",
+        version="score-file",
+        modality="video",
+        status="ok" if dfd_ok else "error",
+        label=dfd_label,
+        fake_score=dfd_score,
+        threshold=_float_or_none(thresholds.get("tau_dfd_fake")),
+        details=source_details,
+        error=None if dfd_ok else f"Imported detector status is {dfd_status!r} or score/label is missing",
+    )
+    vf_details = {
+        **source_details,
+        "mean_score": vf_mean_score,
+        "max_score": vf_max_score,
+        "score_used_for_fusion": "max_score" if vf_max_score is not None else "mean_score",
+        "model_type": row.get("videofact_model_type"),
+    }
+    videofact = DetectorEvidence(
+        name="videofact",
+        version=str(row.get("videofact_model_type") or "score-file"),
+        modality="video",
+        status="ok" if vf_ok else "error",
+        label=vf_label,
+        fake_score=vf_score,
+        threshold=_float_or_none(thresholds.get("tau_vf_mid")),
+        details=vf_details,
+        error=None if vf_ok else "VideoFACT score or label is missing from detector score file",
+    )
+    return [dfd, videofact]
+
+
+def _thresholds_from_score_row(row: dict[str, Any]) -> FusionThresholds:
+    raw = row.get("thresholds") or {}
+    defaults = FusionThresholds()
+    return FusionThresholds(
+        dfd_real=_float_or_none(raw.get("tau_dfd_real")) if _float_or_none(raw.get("tau_dfd_real")) is not None else defaults.dfd_real,
+        dfd_fake=_float_or_none(raw.get("tau_dfd_fake")) if _float_or_none(raw.get("tau_dfd_fake")) is not None else defaults.dfd_fake,
+        videofact_mid=_float_or_none(raw.get("tau_vf_mid")) if _float_or_none(raw.get("tau_vf_mid")) is not None else defaults.videofact_mid,
+        videofact_missing=_float_or_none(raw.get("tau_vf_missing")) if _float_or_none(raw.get("tau_vf_missing")) is not None else defaults.videofact_missing,
+        boundary_window=defaults.boundary_window,
+    )
+
+
+def fusion_from_detector_score_row(row: dict[str, Any], evidence: list[DetectorEvidence]) -> FusionResult:
+    fusion = fuse_evidence("video", evidence, _thresholds_from_score_row(row))
+    return fusion.model_copy(update={
+        "details": {
+            **fusion.details,
+            "imported_prediction": _label_or_none(row.get("prediction")),
+            "imported_decision_reason": row.get("decision_reason"),
+            "score_file_thresholds": row.get("thresholds") or {},
+        }
+    })
+
+
+def load_detector_score_index(path: Path) -> dict[str, dict[str, Any]]:
+    if not path.is_file():
+        raise FileNotFoundError(f"Detector score JSONL not found: {path}")
+    index: dict[str, dict[str, Any]] = {}
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = line.strip()
+        if not line:
+            continue
+        # The checked-in score export has one legacy first-line ``r{...}``
+        # prefix; tolerate that export typo without changing the source file.
+        if line.startswith("r{"):
+            line = line[1:]
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid detector score JSON at {path}:{line_number}") from exc
+        sample_id = str(row.get("sample_id") or row.get("question_id") or "").strip()
+        if not sample_id:
+            raise ValueError(f"Detector score row at {path}:{line_number} has no sample_id/question_id")
+        if sample_id in index:
+            raise ValueError(f"Duplicate detector score for sample {sample_id}: {path}:{line_number}")
+        row["sample_id"] = sample_id
+        index[sample_id] = row
+    if not index:
+        raise ValueError(f"Detector score JSONL is empty: {path}")
+    return index
 
 
 def resolve_row_video(data_root: Path, row: dict[str, str]) -> tuple[str, Path]:
@@ -109,6 +247,7 @@ async def analyze_one(
     model: str,
     request_root: Path,
     target_frames: int,
+    detector_score_row: dict[str, Any],
 ) -> dict[str, Any]:
     sample_id, video = resolve_row_video(data_root, row)
     settings = replace(
@@ -123,6 +262,8 @@ async def analyze_one(
     asset = media_manager.ingest_path(video, request_id=sample_id)
     started = time.perf_counter()
     try:
+        detector_evidence = detector_evidence_from_score_row(detector_score_row)
+        detector_fusion = fusion_from_detector_score_row(detector_score_row, detector_evidence)
         media_content = prepare_media_content(asset, [], target_frames=target_frames, native_video=False)
         llm = OpenAICompatibleLLM(settings.llm_base_url, model, settings.llm_api_key, settings.llm_timeout)
         dfs = DeepfakeDFSAgent(
@@ -131,18 +272,46 @@ async def analyze_one(
             max_subtasks=settings.max_subtasks,
             reflection=settings.reflection,
         )
-        draft = await dfs.analyze(asset, media_content, [], visual_only_fusion())
+        draft = await dfs.analyze(asset, media_content, detector_evidence, detector_fusion)
+        verdict, guarded_fusion, guardrail_warnings = apply_hybrid_guardrail(draft, detector_fusion, "video")
+        parser_started = time.perf_counter()
+        allowed_labels = track_artifact_labels(row.get("track_id") or detector_score_row.get("track_id"))
+        artifact_parse = await parse_artifacts_with_llm(
+            llm,
+            raw_analysis=draft.model_dump(mode="json"),
+            allowed_labels=allowed_labels,
+        )
+        detector_score_audit = {
+            key: value for key, value in detector_score_row.items() if key != "ground_truth"
+        }
         return {
             "sample_id": sample_id,
             "split": "public_val",
             "video": str(video),
             "status": "ok",
-            "method": "dfs_visual_only",
-            "evidence_strength": "low",
-            "verdict": draft.proposed_verdict,
+            "track_id": row.get("track_id") or detector_score_row.get("track_id"),
+            "method": "dfs_detector_guided",
+            "evidence_strength": guarded_fusion.evidence_strength,
+            "verdict": verdict,
+            "detectors": [item.model_dump(mode="json") for item in detector_evidence],
+            "detector_score_input": detector_score_audit,
+            "detector_fusion": detector_fusion.model_dump(mode="json"),
+            "fusion": guarded_fusion.model_dump(mode="json"),
+            "guardrail_warnings": guardrail_warnings,
             "analysis": draft.model_dump(mode="json"),
-            "dfs": build_dfs_metadata(dfs.stage_summaries),
-            "timings": {"dfs_ms": round((time.perf_counter() - started) * 1000.0, 3)},
+            "artifact_parser": artifact_parse.model_dump(mode="json"),
+            "artifact_labels": artifact_parse.artifact_labels,
+            "allowed_artifact_labels": allowed_labels,
+            "dfs": build_dfs_metadata(
+                dfs.stage_summaries,
+                mode="detector_guided",
+                artifact_parser_calls=1,
+            ),
+            "timings": {
+                "dfs_ms": round((parser_started - started) * 1000.0, 3),
+                "artifact_parser_ms": round((time.perf_counter() - parser_started) * 1000.0, 3),
+                "total_ms": round((time.perf_counter() - started) * 1000.0, 3),
+            },
             "model": model,
         }
     finally:
@@ -158,6 +327,7 @@ async def run_batch(
     output: Path,
     concurrency: int,
     target_frames: int,
+    detector_scores: dict[str, dict[str, Any]],
 ) -> None:
     if concurrency <= 0:
         raise ValueError("concurrency must be positive")
@@ -175,6 +345,7 @@ async def run_batch(
                     model=model,
                     request_root=request_root,
                     target_frames=target_frames,
+                    detector_score_row=detector_scores[str(row.get("sample_id") or "")],
                 )
             except Exception as exc:
                 sample_id = str(row.get("sample_id") or "")
@@ -182,7 +353,7 @@ async def run_batch(
                     "sample_id": sample_id,
                     "split": "public_val",
                     "status": "error",
-                    "method": "dfs_visual_only",
+                    "method": "dfs_detector_guided",
                     "error": f"{type(exc).__name__}: {exc}",
                     "model": model,
                 }
@@ -199,14 +370,15 @@ async def run_batch(
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run DFS-only batch inference on TRIDENT public_val videos")
+    parser = argparse.ArgumentParser(description="Run detector-guided DFS batch inference on TRIDENT public_val videos")
     parser.add_argument("--data-root", type=Path, default=Path("~/trident"))
     parser.add_argument("--limit", type=int, default=500)
     parser.add_argument("--concurrency", type=int, default=20)
     parser.add_argument("--target-frames", type=int, default=16)
     parser.add_argument("--vllm", default=None)
     parser.add_argument("--model", default=None)
-    parser.add_argument("--output", type=Path, default=ROOT / ".runtime/public-val-dfs/results.jsonl")
+    parser.add_argument("--detector-scores", type=Path, default=ROOT.parent / "public_val_video_predictions_balacc_heuristic.jsonl")
+    parser.add_argument("--output", type=Path, default=ROOT / ".runtime/public-val-dfs-detector/results.jsonl")
     parser.add_argument("--no-resume", action="store_true")
     return parser.parse_args()
 
@@ -220,8 +392,12 @@ def main() -> int:
     model = args.model or os.getenv("LLM_MODEL")
     served_model = check_vllm(vllm, model)
     rows = load_manifest(data_root)
+    detector_scores = load_detector_score_index(args.detector_scores.expanduser().resolve())
     completed = set() if args.no_resume else load_completed_ids(output)
     selected = select_rows(rows, limit=args.limit, completed=completed)
+    missing_scores = [str(row.get("sample_id") or "") for row in selected if str(row.get("sample_id") or "") not in detector_scores]
+    if missing_scores:
+        raise KeyError(f"Detector score file is missing {len(missing_scores)} selected sample(s), e.g. {missing_scores[:3]}")
     print(f"Selected {len(selected)} sample(s); concurrency={args.concurrency}; model={served_model}")
     asyncio.run(
         run_batch(
@@ -232,6 +408,7 @@ def main() -> int:
             output=output,
             concurrency=args.concurrency,
             target_frames=args.target_frames,
+            detector_scores=detector_scores,
         )
     )
     return 0

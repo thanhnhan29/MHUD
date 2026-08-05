@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import asyncio
 import json
 import tempfile
 import unittest
@@ -111,6 +112,99 @@ class PublicValInferenceTests(unittest.TestCase):
         self.assertEqual(metadata["mode"], "visual_only")
         self.assertEqual(metadata["stages"], ["think", "reflection", "synthesis"])
         self.assertEqual(metadata["calls"], 3)
+
+    def test_detector_score_row_becomes_auditable_detector_evidence(self) -> None:
+        row = {
+            "sample_id": "s-001",
+            "track_id": "track_09",
+            "prediction": "fake",
+            "decision_reason": "dfd_high_fake",
+            "dfd_prediction": "fake",
+            "dfd_mean_score": "0.82",
+            "dfd_max_score": "0.91",
+            "dfd_status": "ok",
+            "videofact_prediction": "fake",
+            "videofact_mean_score": "0.77",
+            "videofact_max_score": "0.88",
+            "videofact_model_type": "df",
+            "thresholds": {"tau_dfd_fake": 0.5084, "tau_dfd_real": 0.3007, "tau_vf_mid": 0.5105},
+        }
+
+        evidence = dfs_batch.detector_evidence_from_score_row(row)
+
+        self.assertEqual([item.name for item in evidence], ["dfd-fcg", "videofact"])
+        self.assertEqual(evidence[0].label, "fake")
+        self.assertAlmostEqual(evidence[0].fake_score or 0.0, 0.82)
+        self.assertAlmostEqual(evidence[1].fake_score or 0.0, 0.88)
+        self.assertEqual(evidence[1].version, "df")
+        self.assertEqual(evidence[1].details["source"], "public_val_detector_score_file")
+        self.assertEqual(evidence[1].details["score_used_for_fusion"], "max_score")
+
+    def test_score_index_accepts_the_single_legacy_leading_r_prefix(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "scores.jsonl"
+            path.write_text('r{"question_id":"s-001","prediction":"real"}\n', encoding="utf-8")
+
+            scores = dfs_batch.load_detector_score_index(path)
+
+            self.assertEqual(scores["s-001"]["prediction"], "real")
+
+    def test_detector_score_row_uses_its_own_thresholds_and_prediction_fusion(self) -> None:
+        row = {
+            "sample_id": "s-002",
+            "prediction": "real",
+            "decision_reason": "dfd_missing_videofact_low_real",
+            "dfd_prediction": "real",
+            "dfd_mean_score": None,
+            "dfd_status": "error",
+            "videofact_prediction": "fake",
+            "videofact_mean_score": 0.70,
+            "videofact_max_score": 0.75,
+            "videofact_model_type": "df",
+            "thresholds": {"tau_dfd_fake": 0.5084, "tau_dfd_real": 0.3007, "tau_vf_mid": 0.5105, "tau_vf_missing": 0.98},
+        }
+
+        evidence = dfs_batch.detector_evidence_from_score_row(row)
+        fusion = dfs_batch.fusion_from_detector_score_row(row, evidence)
+
+        self.assertEqual(evidence[0].status, "error")
+        self.assertEqual(evidence[1].status, "ok")
+        self.assertEqual(fusion.label, "real")
+        self.assertEqual(fusion.method, "videofact_only_strict_v1")
+        self.assertEqual(fusion.details["decision_reason"], "dfd_missing_videofact_low_real")
+
+    def test_track_taxonomy_is_restricted_to_the_public_trident_track(self) -> None:
+        labels = dfs_batch.track_artifact_labels("track_09")
+
+        self.assertEqual(len(labels), 9)
+        self.assertIn("Anatomical Inconsistency", labels)
+        self.assertNotIn("Banding", labels)
+
+    def test_llm_artifact_parser_keeps_only_allowed_canonical_labels(self) -> None:
+        class FakeLLM:
+            model = "fake"
+
+            async def complete(self, **kwargs):
+                return json.dumps({
+                    "artifact_labels": ["Temporal Artifacts", "Made Up Artifact"],
+                    "artifact_evidence": [
+                        {"label": "Temporal Artifacts", "evidence": "frame jitter", "location": "face", "timestamps": [1.2]},
+                        {"label": "Made Up Artifact", "evidence": "unsupported", "location": None, "timestamps": []},
+                    ],
+                    "out_of_taxonomy": [],
+                })
+
+        result = asyncio.run(
+            dfs_batch.parse_artifacts_with_llm(
+                FakeLLM(),
+                raw_analysis={"explanation": "jitter", "artifacts": []},
+                allowed_labels=["Temporal Artifacts", "Flicker"],
+            )
+        )
+
+        self.assertEqual(result.artifact_labels, ["Temporal Artifacts"])
+        self.assertEqual(result.artifact_evidence[0].label, "Temporal Artifacts")
+        self.assertEqual(result.out_of_taxonomy, ["Made Up Artifact"])
 
 
 if __name__ == "__main__":

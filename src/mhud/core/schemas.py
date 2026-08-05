@@ -49,6 +49,20 @@ class ArtifactFinding(BaseModel):
     timestamps: list[float] = Field(default_factory=list)
 
 
+class CanonicalArtifactEvidence(BaseModel):
+    label: str
+    evidence: str
+    location: str | None = None
+    timestamps: list[float] = Field(default_factory=list)
+
+
+class ArtifactParseResult(BaseModel):
+    artifact_labels: list[str] = Field(default_factory=list)
+    artifact_evidence: list[CanonicalArtifactEvidence] = Field(default_factory=list)
+    out_of_taxonomy: list[str] = Field(default_factory=list)
+    raw_response: str | None = None
+
+
 class AgentDraft(BaseModel):
     proposed_verdict: Verdict
     explanation: str

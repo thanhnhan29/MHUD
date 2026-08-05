@@ -73,3 +73,31 @@ REPAIR_SYSTEM = "Return only valid JSON matching the requested schema."
 REPAIR_USER = """Repair this malformed forensic response without adding new evidence:
 {raw}
 """
+
+ARTIFACT_PARSE_SYSTEM = """You are a strict taxonomy parser for forensic deepfake findings.
+Map only the artifacts explicitly supported by the supplied DFS analysis to the allowed labels.
+Do not infer a new artifact from the verdict alone. Do not use labels outside the supplied list.
+Return only one JSON object and no Markdown."""
+
+ARTIFACT_PARSE_USER = """Allowed artifact labels for this TRIDENT track:
+{allowed_labels}
+
+DFS analysis to parse:
+{analysis}
+
+Return exactly:
+{{
+  "artifact_labels": ["labels selected only from the allowed list"],
+  "artifact_evidence": [
+    {{"label": "allowed label", "evidence": "short evidence from the analysis", "location": "region or null", "timestamps": []}}
+  ],
+  "out_of_taxonomy": ["artifact names mentioned by the analysis that are not in the allowed list"]
+}}
+
+Use an empty list when no artifact is explicitly supported."""
+
+ARTIFACT_PARSE_REPAIR_SYSTEM = "Return only valid JSON for the canonical artifact parser schema."
+ARTIFACT_PARSE_REPAIR_USER = """Allowed labels: {allowed_labels}
+Repair this response without adding evidence or labels:
+{raw}
+"""
