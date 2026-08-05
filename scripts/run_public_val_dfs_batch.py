@@ -193,7 +193,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run DFS-only batch inference on TRIDENT public_val videos")
     parser.add_argument("--data-root", type=Path, default=Path("~/trident"))
     parser.add_argument("--limit", type=int, default=500)
-    parser.add_argument("--concurrency", type=int, default=8)
+    parser.add_argument("--concurrency", type=int, default=20)
     parser.add_argument("--target-frames", type=int, default=16)
     parser.add_argument("--vllm", default=None)
     parser.add_argument("--model", default=None)
