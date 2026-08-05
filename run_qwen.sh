@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -eo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VLLM_BIN="${VLLM_BIN:-/home/stackops/miniconda3/envs/vllm124/bin/vllm}"
 MODEL_REF="${1:-${QWEN_MODEL_PATH:-/home/stackops/SoccerNet/Qwen3.5-9B}}"
 SERVED_MODEL_NAME="${SERVED_MODEL_NAME:-Qwen3.5-9B}"
 GPU_ID="${GPU_ID:-0}"
-HOST="${HOST:-127.0.0.1}"
+LISTEN_HOST="${VLLM_HOST:-127.0.0.1}"
 PORT="${PORT:-22002}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-32768}"
 GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.90}"
@@ -19,6 +19,7 @@ if [[ -f /home/stackops/miniconda3/etc/profile.d/conda.sh ]]; then
   fi
 fi
 export LD_LIBRARY_PATH="${CONDA_PREFIX:-/home/stackops/miniconda3/envs/vllm124}/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+set -u
 
 if [[ ! -x "$VLLM_BIN" ]]; then
   echo "ERROR: vLLM executable not found: $VLLM_BIN" >&2
@@ -38,12 +39,12 @@ echo "Starting vLLM"
 echo "  model: $MODEL_REF"
 echo "  served name: $SERVED_MODEL_NAME"
 echo "  GPU: $GPU_ID"
-echo "  endpoint: http://$HOST:$PORT/v1"
+echo "  endpoint: http://$LISTEN_HOST:$PORT/v1"
 
 exec env CUDA_VISIBLE_DEVICES="$GPU_ID" \
   "$VLLM_BIN" serve "$MODEL_REF" \
   --served-model-name "$SERVED_MODEL_NAME" \
-  --host "$HOST" \
+  --host "$LISTEN_HOST" \
   --port "$PORT" \
   --dtype bfloat16 \
   --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION" \
