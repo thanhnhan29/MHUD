@@ -3,13 +3,22 @@ set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VLLM_BIN="${VLLM_BIN:-/home/stackops/miniconda3/envs/vllm124/bin/vllm}"
-MODEL_REF="${1:-${QWEN_MODEL_PATH:-${PROJECT_ROOT}/../Qwen3.5-9B}}"
+MODEL_REF="${1:-${QWEN_MODEL_PATH:-/home/stackops/SoccerNet/Qwen3.5-9B}}"
 SERVED_MODEL_NAME="${SERVED_MODEL_NAME:-Qwen3.5-9B}"
 GPU_ID="${GPU_ID:-0}"
 HOST="${HOST:-127.0.0.1}"
 PORT="${PORT:-22002}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-32768}"
 GPU_MEMORY_UTILIZATION="${GPU_MEMORY_UTILIZATION:-0.90}"
+
+if [[ -f /home/stackops/miniconda3/etc/profile.d/conda.sh ]]; then
+  # Keep the launcher independent from the currently activated environment.
+  source /home/stackops/miniconda3/etc/profile.d/conda.sh
+  if [[ "${CONDA_DEFAULT_ENV:-}" != "vllm124" ]]; then
+    conda activate vllm124
+  fi
+fi
+export LD_LIBRARY_PATH="${CONDA_PREFIX:-/home/stackops/miniconda3/envs/vllm124}/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 if [[ ! -x "$VLLM_BIN" ]]; then
   echo "ERROR: vLLM executable not found: $VLLM_BIN" >&2
