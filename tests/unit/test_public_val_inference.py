@@ -105,6 +105,13 @@ class PublicValInferenceTests(unittest.TestCase):
         self.assertEqual(fusion.method, "dfs_visual_only")
         self.assertEqual(fusion.evidence_strength, "low")
 
+    def test_dfs_metadata_exposes_stage_trace(self) -> None:
+        metadata = dfs_batch.build_dfs_metadata(["think", "reflection", "synthesis"])
+
+        self.assertEqual(metadata["mode"], "visual_only")
+        self.assertEqual(metadata["stages"], ["think", "reflection", "synthesis"])
+        self.assertEqual(metadata["calls"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()

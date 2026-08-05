@@ -81,6 +81,10 @@ def visual_only_fusion() -> FusionResult:
     )
 
 
+def build_dfs_metadata(stages: list[str]) -> dict[str, Any]:
+    return {"mode": "visual_only", "stages": list(stages), "calls": len(stages)}
+
+
 def resolve_row_video(data_root: Path, row: dict[str, str]) -> tuple[str, Path]:
     sample_id = str(row.get("sample_id") or "").strip()
     relative = str(row.get("media_path") or "").strip()
@@ -137,8 +141,7 @@ async def analyze_one(
             "evidence_strength": "low",
             "verdict": draft.proposed_verdict,
             "analysis": draft.model_dump(mode="json"),
-            "dfs_stages": list(dfs.stage_summaries),
-            "dfs_calls": len(dfs.stage_summaries),
+            "dfs": build_dfs_metadata(dfs.stage_summaries),
             "timings": {"dfs_ms": round((time.perf_counter() - started) * 1000.0, 3)},
             "model": model,
         }
