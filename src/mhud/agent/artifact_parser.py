@@ -48,8 +48,17 @@ async def parse_artifacts_with_llm(
     *,
     raw_analysis: dict[str, Any],
     allowed_labels: list[str],
+    final_verdict: str | None = None,
 ) -> ArtifactParseResult:
-    """Ask the LLM to map free-form DFS findings to the frozen track taxonomy."""
+    """Map DFS findings to the taxonomy, only when the final verdict is fake.
+
+    ``final_verdict`` is optional for backwards compatibility with public-val
+    callers. OOD callers pass the post-guardrail verdict so a raw DFS draft
+    cannot leak artifact labels into a final-real result.
+    """
+
+    if final_verdict == "real":
+        return ArtifactParseResult()
 
     content = [{"type": "text", "text": prompts.ARTIFACT_PARSE_USER.format(
         allowed_labels=json.dumps(allowed_labels, ensure_ascii=False),

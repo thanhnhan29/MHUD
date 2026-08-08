@@ -59,6 +59,9 @@ def truth_set(row: dict[str, str], labels: list[str]) -> set[str]:
 
 
 def predicted_set(row: dict[str, Any]) -> set[str]:
+    final_verdict = str((row.get("fusion") or {}).get("label") or row.get("verdict") or "").strip().lower()
+    if final_verdict != "fake":
+        return set()
     return {str(label).strip() for label in row.get("artifact_labels", []) if str(label).strip()}
 
 
@@ -265,6 +268,31 @@ def render_figures(
     ax.legend()
     ax.invert_yaxis()
     path = output_dir / "artifact_error_breakdown.png"
+    fig.savefig(path, dpi=220, bbox_inches="tight")
+    plt.close(fig)
+    paths.append(path)
+
+    correctness_rows = [
+        row for row in artifact_rows
+        if row["tp"] + row["fp"] + row["fn"] > 0
+    ]
+    correctness_rows.sort(key=lambda row: (row["fp"] + row["fn"], row["label"]), reverse=True)
+    fig, ax = plt.subplots(figsize=(13, 10), constrained_layout=True)
+    y = np.arange(len(correctness_rows))
+    tp_values = [row["tp"] for row in correctness_rows]
+    fp_values = [row["fp"] for row in correctness_rows]
+    fn_values = [row["fn"] for row in correctness_rows]
+    ax.barh(y, tp_values, color="#27ae60", label="Correct (TP)")
+    ax.barh(y, fp_values, left=tp_values, color="#eb5757", label="Wrong: false positive")
+    ax.barh(y, fn_values, left=[tp + fp for tp, fp in zip(tp_values, fp_values)],
+            color="#f2c94c", label="Wrong: false negative")
+    ax.set_yticks(y, labels=[f'{row["label"]} (GT n={row["support"]})' for row in correctness_rows])
+    ax.set_xlabel("Number of sample-label decisions")
+    ax.set_title("Artifact correctness by label\nTP = correctly recovered; FP/FN = incorrect", fontweight="bold")
+    ax.legend(loc="lower right", frameon=False)
+    ax.invert_yaxis()
+    ax.spines[["top", "right"]].set_visible(False)
+    path = output_dir / "artifact_correct_vs_incorrect.png"
     fig.savefig(path, dpi=220, bbox_inches="tight")
     plt.close(fig)
     paths.append(path)

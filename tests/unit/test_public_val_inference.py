@@ -220,6 +220,21 @@ class PublicValInferenceTests(unittest.TestCase):
 
         self.assertEqual(metrics, {"tp": 1, "fp": 1, "fn": 1, "precision": 0.5, "recall": 0.5, "f1": 0.5})
 
+    def test_plot_parser_ignores_artifacts_for_final_real(self) -> None:
+        real_row = {
+            "verdict": "real",
+            "fusion": {"label": "real"},
+            "artifact_labels": ["Noise"],
+        }
+        fake_row = {
+            "verdict": "fake",
+            "fusion": {"label": "fake"},
+            "artifact_labels": ["Noise"],
+        }
+
+        self.assertEqual(plot_module.predicted_set(real_row), set())
+        self.assertEqual(plot_module.predicted_set(fake_row), {"Noise"})
+
 
 if __name__ == "__main__":
     unittest.main()
